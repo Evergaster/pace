@@ -334,6 +334,10 @@ impl AppState {
         self.palette_open = false;
         self.palette_query.clear();
         self.palette_selected = 0;
+        if self.page == Page::Typing && self.engine.state == EngineState::Idle {
+            self.caret_visible = true;
+            self.next_blink_at = Some(tx.clock() + 0.53);
+        }
         tx.blur();
         self.sync_timers(tx.clock(), tx);
     }
@@ -578,7 +582,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if s.page == Page::Stats {
-        if ev.key == Key::Escape {
+        if ev.key == Key::Escape || matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("s")) {
             s.close_stats(tx);
             return true;
         }
@@ -631,8 +635,11 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if ev.key == Key::Backspace {
+        let was_running = s.engine.state == EngineState::Running;
         let changed = s.engine.handle_backspace(ev.mods.ctrl);
-        s.sound.play_click();
+        if was_running {
+            s.sound.play_click();
+        }
         s.refresh_layout();
         if changed {
             s.on_engine_state_transition(tx);
@@ -656,7 +663,9 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         if handled {
-            s.sound.play_click();
+            if s.engine.state == EngineState::Running || changed {
+                s.sound.play_click();
+            }
             s.refresh_layout();
             if changed {
                 s.on_engine_state_transition(tx);
@@ -671,6 +680,12 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn scene_results(s: &mut AppState) {
+    s.config.mode = TestMode::Words;
+    s.config.word_limit = 10;
+    s.config.punctuation = false;
+    s.config.numbers = false;
+    s.engine.set_punctuation(false, false);
+    s.engine.set_numbers(false, false);
     s.engine.reset(TestMode::Words, 10);
     let t0 = std::time::Instant::now();
     for i in 0..s.engine.words.len() {
@@ -689,6 +704,32 @@ fn scene_results(s: &mut AppState) {
     s.last_result_is_pb = true;
     s.last_result_pb_ref = 72.5;
     s.page = Page::Results;
+}
+
+fn scene_typing_wrap(s: &mut AppState) {
+    s.engine.reset(TestMode::Words, 50);
+    s.refresh_layout();
+    let target_word = s.layout_cache.lines.get(2).map_or(10, |l| l.start_word + 1);
+    let t0 = std::time::Instant::now();
+    for i in 0..target_word.min(s.engine.words.len()) {
+        let word = s.engine.words[i].text.to_string();
+        let step_ms = (i as u64) * 400;
+        for (j, c) in word.chars().enumerate() {
+            let ch = if i == 3 && j == 1 { 'z' } else { c };
+            s.engine.handle_key_at(ch, t0 + Duration::from_millis(step_ms + j as u64 * 50));
+        }
+        s.engine.handle_key_at(' ', t0 + Duration::from_millis(step_ms + 320));
+    }
+    // Type half of the active word plus an extra overflow character on a previous word check
+    if let Some(cur) = s.engine.current_word() {
+        let half: Vec<char> = cur.text.chars().take(2).collect();
+        for c in half {
+            s.engine.handle_key(c);
+        }
+    }
+    s.caret_visible = true;
+    s.page = Page::Typing;
+    s.refresh_layout();
 }
 
 fn scene_stats(s: &mut AppState) {
@@ -714,6 +755,7 @@ fn main() {
         view,
         scenes: &[
             ("typing", |_| {}),
+            ("typing-wrap", scene_typing_wrap),
             ("results", scene_results),
             ("stats", scene_stats),
             ("palette", scene_palette),
