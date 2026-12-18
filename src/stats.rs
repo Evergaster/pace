@@ -1,0 +1,761 @@
+use std::collections::HashMap;
+use std::env;
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, params};
+
+use crate::engine::{Engine, TIME_LIMITS, WORD_LIMITS};
+
+#[derive(Clone, Debug)]
+pub struct TestResultItem {
+    pub timestamp: i64,
+    pub mode: String,
+    pub mode_limit: i32,
+    pub wpm: f64,
+    pub raw_wpm: f64,
+    pub accuracy: f64,
+    pub consistency: f64,
+    pub correct_chars: i32,
+    pub incorrect_chars: i32,
+    pub extra_chars: i32,
+    pub missed_chars: i32,
+}
+
+#[derive(Clone, Debug)]
+pub struct PersonalBestItem {
+    pub mode: &'static str,
+    pub mode_limit: i32,
+    pub wpm: f64,
+    pub accuracy: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DetailedOverview {
+    pub total_tests: i32,
+    pub total_time_secs: f64,
+    pub total_words_typed: i64,
+    pub current_streak_days: i32,
+    pub best_streak_days: i32,
+    pub best_wpm: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MomentumStats {
+    pub best_wpm: f64,
+    pub avg_wpm: f64,
+    pub recent_wpm: f64,
+    pub best_raw: f64,
+    pub avg_raw: f64,
+    pub recent_raw: f64,
+    pub best_acc: f64,
+    pub avg_acc: f64,
+    pub recent_acc: f64,
+    pub best_con: f64,
+    pub avg_con: f64,
+    pub recent_con: f64,
+    pub total_completed: i32,
+}
+
+#[derive(Clone, Debug)]
+pub struct DayActivityItem {
+    pub date_str: String,
+    pub count: i32,
+    pub day_of_week: usize,
+    pub week_index: usize,
+    pub is_future: bool,
+    pub month: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct StatsSnapshot {
+    pub overview: DetailedOverview,
+    pub momentum: MomentumStats,
+    pub personal_bests: Vec<PersonalBestItem>,
+    pub activity: Vec<DayActivityItem>,
+    pub period_tests: i32,
+    pub history: Vec<TestResultItem>,
+    pub total_filtered: i32,
+}
+
+pub struct StatsStore {
+    conn: Option<Connection>,
+}
+
+impl StatsStore {
+    pub fn default_path() -> PathBuf {
+        let base = env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("pace").join("pace.db")
+    }
+
+    pub fn open_default() -> Self {
+        let path = Self::default_path();
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        Self::open_at(path)
+    }
+
+    pub fn open_at(path: PathBuf) -> Self {
+        let conn = Connection::open(path).ok().and_then(|c| {
+            init_schema(&c).ok()?;
+            Some(c)
+        });
+        Self { conn }
+    }
+
+    #[cfg(test)]
+    pub fn open_memory() -> Self {
+        let conn = Connection::open_in_memory().ok().and_then(|c| {
+            init_schema(&c).ok()?;
+            Some(c)
+        });
+        Self { conn }
+    }
+
+    pub fn record_result(&self, engine: &Engine) -> bool {
+        let Some(conn) = &self.conn else {
+            return false;
+        };
+        let mode_str = engine.mode.as_str();
+        let limit = engine.mode_limit as i32;
+        let wpm = engine.net_wpm();
+        let raw_wpm = engine.raw_wpm();
+        let accuracy = engine.accuracy();
+        let consistency = engine.consistency();
+        let elapsed = engine.elapsed_seconds();
+        let chars = engine.character_breakdown();
+        let now_sec = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0i64, |d| d.as_secs() as i64);
+        let punc = i32::from(engine.punctuation_enabled);
+        let num = i32::from(engine.numbers_enabled);
+
+        let prev_max: f64 = conn
+            .query_row(
+                "SELECT MAX(wpm) FROM test_results WHERE mode = ?1 AND mode_limit = ?2 AND language = ?3 AND punctuation = ?4 AND numbers = ?5;",
+                params![mode_str, limit, engine.language, punc, num],
+                |row| row.get::<_, Option<f64>>(0),
+            )
+            .ok()
+            .flatten()
+            .unwrap_or(0.0);
+
+        let is_pb = wpm > 0.0 && (prev_max <= 0.0 || wpm > prev_max);
+
+        let _ = conn.execute(
+            "INSERT INTO test_results \
+             (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15);",
+            params![
+                now_sec,
+                mode_str,
+                limit,
+                engine.language,
+                wpm,
+                raw_wpm,
+                accuracy,
+                consistency,
+                elapsed,
+                chars.correct as i32,
+                chars.incorrect as i32,
+                chars.extra as i32,
+                chars.missed as i32,
+                punc,
+                num,
+            ],
+        );
+
+        is_pb
+    }
+
+    pub fn get_best_wpm_for(
+        &self,
+        mode: &str,
+        mode_limit: usize,
+        language: &str,
+        punctuation: bool,
+        numbers: bool,
+    ) -> f64 {
+        let Some(conn) = &self.conn else {
+            return 0.0;
+        };
+        conn.query_row(
+            "SELECT MAX(wpm) FROM test_results WHERE mode = ?1 AND mode_limit = ?2 AND language = ?3 AND punctuation = ?4 AND numbers = ?5;",
+            params![
+                mode,
+                mode_limit as i32,
+                language,
+                i32::from(punctuation),
+                i32::from(numbers)
+            ],
+            |row| row.get::<_, Option<f64>>(0),
+        )
+        .ok()
+        .flatten()
+        .unwrap_or(0.0)
+    }
+
+    pub fn snapshot(&self, filter_mode: &str, history_limit: usize) -> StatsSnapshot {
+        let overview = self.detailed_overview();
+        let momentum = self.momentum_stats();
+        let personal_bests = self.personal_bests();
+        let (activity, period_tests) = self.daily_activity(52);
+        let (history, total_filtered) = self.filtered_results(filter_mode, history_limit, 0);
+        StatsSnapshot {
+            overview,
+            momentum,
+            personal_bests,
+            activity,
+            period_tests,
+            history,
+            total_filtered,
+        }
+    }
+
+    pub fn detailed_overview(&self) -> DetailedOverview {
+        let Some(conn) = &self.conn else {
+            return DetailedOverview::default();
+        };
+        let mut o = conn
+            .query_row(
+                "SELECT COUNT(*), SUM(elapsed_seconds), SUM(correct_chars), MAX(wpm) FROM test_results;",
+                [],
+                |row| {
+                    Ok(DetailedOverview {
+                        total_tests: row.get::<_, i32>(0)?,
+                        total_time_secs: row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                        total_words_typed: row.get::<_, Option<i64>>(2)?.unwrap_or(0) / 5,
+                        best_wpm: row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                        ..DetailedOverview::default()
+                    })
+                },
+            )
+            .unwrap_or_default();
+        let (cur, best) = self.calculate_streaks();
+        o.current_streak_days = cur;
+        o.best_streak_days = best;
+        o
+    }
+
+    pub fn momentum_stats(&self) -> MomentumStats {
+        let Some(conn) = &self.conn else {
+            return MomentumStats::default();
+        };
+        let mut m = conn
+            .query_row(
+                "SELECT COUNT(*), MAX(wpm), AVG(wpm), MAX(raw_wpm), AVG(raw_wpm), MAX(accuracy), AVG(accuracy), MAX(consistency), AVG(consistency) FROM test_results;",
+                [],
+                |row| {
+                    let count: i32 = row.get(0)?;
+                    if count == 0 {
+                        return Ok(MomentumStats::default());
+                    }
+                    Ok(MomentumStats {
+                        total_completed: count,
+                        best_wpm: row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                        avg_wpm: row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
+                        best_raw: row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                        avg_raw: row.get::<_, Option<f64>>(4)?.unwrap_or(0.0),
+                        best_acc: row.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
+                        avg_acc: row.get::<_, Option<f64>>(6)?.unwrap_or(0.0),
+                        best_con: row.get::<_, Option<f64>>(7)?.unwrap_or(0.0),
+                        avg_con: row.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
+                        ..MomentumStats::default()
+                    })
+                },
+            )
+            .unwrap_or_default();
+
+        if m.total_completed > 0
+            && let Ok((rw, rr, ra, rc)) = conn.query_row(
+                "SELECT AVG(wpm), AVG(raw_wpm), AVG(accuracy), AVG(consistency) FROM \
+                 (SELECT wpm, raw_wpm, accuracy, consistency FROM test_results ORDER BY id DESC LIMIT 10);",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<f64>>(0)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                    ))
+                },
+            )
+        {
+            m.recent_wpm = rw;
+            m.recent_raw = rr;
+            m.recent_acc = ra;
+            m.recent_con = rc;
+        }
+        m
+    }
+
+    pub fn personal_bests(&self) -> Vec<PersonalBestItem> {
+        let mut map: HashMap<(String, i32), (f64, f64)> = HashMap::new();
+        if let Some(conn) = &self.conn
+            && let Ok(mut stmt) = conn.prepare(
+                "SELECT mode, mode_limit, wpm, accuracy FROM (\
+                 SELECT mode, mode_limit, wpm, accuracy, \
+                 ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC) as rn \
+                 FROM test_results) WHERE rn = 1;",
+            )
+            && let Ok(rows) = stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i32>(1)?,
+                    row.get::<_, f64>(2)?,
+                    row.get::<_, f64>(3)?,
+                ))
+            })
+        {
+            for r in rows.flatten() {
+                map.insert((r.0, r.1), (r.2, r.3));
+            }
+        }
+
+        let mut out = Vec::with_capacity(WORD_LIMITS.len() + TIME_LIMITS.len());
+        for limit in WORD_LIMITS {
+            let (wpm, accuracy) = map
+                .get(&("words".to_owned(), limit as i32))
+                .copied()
+                .unwrap_or((0.0, 0.0));
+            out.push(PersonalBestItem {
+                mode: "words",
+                mode_limit: limit as i32,
+                wpm,
+                accuracy,
+            });
+        }
+        for limit in TIME_LIMITS {
+            let (wpm, accuracy) = map
+                .get(&("time".to_owned(), limit as i32))
+                .copied()
+                .unwrap_or((0.0, 0.0));
+            out.push(PersonalBestItem {
+                mode: "time",
+                mode_limit: limit as i32,
+                wpm,
+                accuracy,
+            });
+        }
+        out
+    }
+
+    pub fn filtered_results(
+        &self,
+        filter_mode: &str,
+        limit: usize,
+        offset: usize,
+    ) -> (Vec<TestResultItem>, i32) {
+        let Some(conn) = &self.conn else {
+            return (Vec::new(), 0);
+        };
+        let (count_sql, query_sql, filtered_mode) = match filter_mode {
+            "words" | "time" => (
+                "SELECT COUNT(*) FROM test_results WHERE mode = ?1;",
+                "SELECT timestamp, mode, mode_limit, wpm, raw_wpm, accuracy, consistency, \
+                 correct_chars, incorrect_chars, extra_chars, missed_chars \
+                 FROM test_results WHERE mode = ?1 ORDER BY id DESC LIMIT ?2 OFFSET ?3;",
+                Some(filter_mode),
+            ),
+            _ => (
+                "SELECT COUNT(*) FROM test_results;",
+                "SELECT timestamp, mode, mode_limit, wpm, raw_wpm, accuracy, consistency, \
+                 correct_chars, incorrect_chars, extra_chars, missed_chars \
+                 FROM test_results ORDER BY id DESC LIMIT ?1 OFFSET ?2;",
+                None,
+            ),
+        };
+
+        let total: i32 = match filtered_mode {
+            Some(m) => conn.query_row(count_sql, [m], |r| r.get(0)).unwrap_or(0),
+            None => conn.query_row(count_sql, [], |r| r.get(0)).unwrap_or(0),
+        };
+
+        let mapper = |row: &rusqlite::Row<'_>| {
+            Ok(TestResultItem {
+                timestamp: row.get(0)?,
+                mode: row.get(1)?,
+                mode_limit: row.get(2)?,
+                wpm: row.get(3)?,
+                raw_wpm: row.get(4)?,
+                accuracy: row.get(5)?,
+                consistency: row.get(6)?,
+                correct_chars: row.get(7)?,
+                incorrect_chars: row.get(8)?,
+                extra_chars: row.get(9)?,
+                missed_chars: row.get(10)?,
+            })
+        };
+
+        let mut list = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(query_sql) {
+            let iter = match filtered_mode {
+                Some(m) => stmt.query_map(params![m, limit as i64, offset as i64], mapper),
+                None => stmt.query_map(params![limit as i64, offset as i64], mapper),
+            };
+            if let Ok(rows) = iter {
+                list.extend(rows.flatten());
+            }
+        }
+        (list, total)
+    }
+
+    pub fn daily_activity(&self, num_weeks: usize) -> (Vec<DayActivityItem>, i32) {
+        let Some(conn) = &self.conn else {
+            return (Vec::new(), 0);
+        };
+        let today = today_local_ymd();
+        let today_days = days_from_civil(today.0, today.1, today.2);
+        // 1970-01-01 was Thursday (index 3 when Mon=0..Sun=6)
+        let dow_today = (today_days + 3).rem_euclid(7);
+        let grid_end = today_days + (6 - dow_today);
+        let total_days = (num_weeks * 7) as i64;
+        let grid_start = grid_end - (total_days - 1);
+        let (sy, sm, sd) = civil_from_days(grid_start);
+        let start_str = format!("{sy:04}-{sm:02}-{sd:02}");
+
+        let mut counts: HashMap<String, i32> = HashMap::new();
+        let mut period_total = 0;
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) \
+             FROM test_results WHERE date(timestamp, 'unixepoch', 'localtime') >= ?1 GROUP BY day;",
+        ) && let Ok(rows) = stmt.query_map([start_str], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i32>(1)?))
+        }) {
+            for (day, cnt) in rows.flatten() {
+                period_total += cnt;
+                counts.insert(day, cnt);
+            }
+        }
+
+        let mut items = Vec::with_capacity(num_weeks * 7);
+        for w in 0..num_weeks {
+            for dow in 0..7 {
+                let d = grid_start + (w * 7 + dow) as i64;
+                let (y, m, day) = civil_from_days(d);
+                let date_str = format!("{y:04}-{m:02}-{day:02}");
+                let count = counts.get(&date_str).copied().unwrap_or(0);
+                items.push(DayActivityItem {
+                    date_str,
+                    count,
+                    day_of_week: dow,
+                    week_index: w,
+                    is_future: d > today_days,
+                    month: m,
+                });
+            }
+        }
+        (items, period_total)
+    }
+
+    fn calculate_streaks(&self) -> (i32, i32) {
+        let Some(conn) = &self.conn else {
+            return (0, 0);
+        };
+        let mut day_nums = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT DISTINCT date(timestamp, 'unixepoch', 'localtime') AS day \
+             FROM test_results ORDER BY day ASC;",
+        ) && let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0))
+        {
+            for s in rows.flatten() {
+                if let Some((y, m, d)) = parse_iso_date(&s) {
+                    day_nums.push(days_from_civil(y, m, d));
+                }
+            }
+        }
+        if day_nums.is_empty() {
+            return (0, 0);
+        }
+
+        let mut max_s = 1;
+        let mut cur_s = 1;
+        for pair in day_nums.windows(2) {
+            if pair[1] == pair[0] + 1 {
+                cur_s += 1;
+                max_s = max_s.max(cur_s);
+            } else if pair[1] != pair[0] {
+                cur_s = 1;
+            }
+        }
+
+        let (ty, tm, td) = today_local_ymd();
+        let today = days_from_civil(ty, tm, td);
+        let latest = *day_nums.last().unwrap_or(&0);
+        if latest != today && latest != today - 1 {
+            return (0, max_s);
+        }
+
+        let mut active = 1;
+        let mut expected = latest - 1;
+        for &d in day_nums.iter().rev().skip(1) {
+            if d == expected {
+                active += 1;
+                expected -= 1;
+            } else if d == expected + 1 {
+                continue;
+            } else {
+                break;
+            }
+        }
+        (active, max_s.max(active))
+    }
+
+    pub fn export_csv(&self) -> Result<(PathBuf, usize), String> {
+        let Some(conn) = &self.conn else {
+            return Err("Database unavailable".to_owned());
+        };
+        let dl_dir = env::var_os("XDG_DOWNLOAD_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        let _ = fs::create_dir_all(&dl_dir);
+
+        let now_sec = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0i64, |d| d.as_secs() as i64);
+        let stamp = format_local_timestamp(now_sec, "%Y%m%d_%H%M%S");
+        let path = dl_dir.join(format!("pace_stats_{stamp}.csv"));
+        let file = File::create(&path).map_err(|e| e.to_string())?;
+        let mut writer = BufWriter::new(file);
+        writeln!(
+            writer,
+            "id,timestamp,date,mode,mode_limit,language,punctuation,numbers,wpm,raw_wpm,accuracy,consistency,elapsed_seconds,correct_chars,incorrect_chars,extra_chars,missed_chars"
+        )
+        .map_err(|e| e.to_string())?;
+
+        let mut count = 0usize;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, timestamp, mode, mode_limit, language, punctuation, numbers, \
+                 wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, \
+                 incorrect_chars, extra_chars, missed_chars FROM test_results ORDER BY id ASC;",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i32>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, i32>(5)?,
+                    r.get::<_, i32>(6)?,
+                    r.get::<_, f64>(7)?,
+                    r.get::<_, f64>(8)?,
+                    r.get::<_, f64>(9)?,
+                    r.get::<_, f64>(10)?,
+                    r.get::<_, f64>(11)?,
+                    r.get::<_, i32>(12)?,
+                    r.get::<_, i32>(13)?,
+                    r.get::<_, i32>(14)?,
+                    r.get::<_, i32>(15)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+
+        for row in rows.flatten() {
+            let date_str = format_local_timestamp(row.1, "%Y-%m-%d %H:%M:%S");
+            writeln!(
+                writer,
+                "{},{},\"{}\",\"{}\",{},\"{}\",{},{},{:.2},{:.2},{:.2},{:.2},{:.2},{},{},{},{}",
+                row.0,
+                row.1,
+                date_str,
+                row.2,
+                row.3,
+                row.4,
+                row.5,
+                row.6,
+                row.7,
+                row.8,
+                row.9,
+                row.10,
+                row.11,
+                row.12,
+                row.13,
+                row.14,
+                row.15
+            )
+            .map_err(|e| e.to_string())?;
+            count += 1;
+        }
+        writer.flush().map_err(|e| e.to_string())?;
+        Ok((path, count))
+    }
+
+    pub fn clear_history(&self) {
+        if let Some(conn) = &self.conn {
+            let _ = conn.execute_batch("DELETE FROM test_results; VACUUM;");
+        }
+    }
+}
+
+fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         CREATE TABLE IF NOT EXISTS test_results (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             timestamp INTEGER NOT NULL,
+             mode TEXT NOT NULL,
+             mode_limit INTEGER NOT NULL,
+             language TEXT NOT NULL,
+             wpm REAL NOT NULL,
+             raw_wpm REAL NOT NULL,
+             accuracy REAL NOT NULL,
+             consistency REAL NOT NULL,
+             elapsed_seconds REAL NOT NULL,
+             correct_chars INTEGER NOT NULL,
+             incorrect_chars INTEGER NOT NULL,
+             extra_chars INTEGER NOT NULL,
+             missed_chars INTEGER NOT NULL,
+             punctuation INTEGER NOT NULL DEFAULT 0,
+             numbers INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE INDEX IF NOT EXISTS idx_results_mode ON test_results (mode, mode_limit);
+         CREATE INDEX IF NOT EXISTS idx_results_timestamp ON test_results (timestamp);",
+    )?;
+    ensure_column_exists(conn, "punctuation", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column_exists(conn, "numbers", "INTEGER NOT NULL DEFAULT 0")?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_results_mode_lang_mods \
+         ON test_results (mode, mode_limit, language, punctuation, numbers);",
+    )?;
+    Ok(())
+}
+
+fn ensure_column_exists(conn: &Connection, col_name: &str, col_def: &str) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(test_results);")?;
+    let exists = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .flatten()
+        .any(|name| name == col_name);
+    if !exists {
+        let sql = format!("ALTER TABLE test_results ADD COLUMN {col_name} {col_def};");
+        let _ = conn.execute_batch(&sql);
+    }
+    Ok(())
+}
+
+pub fn parse_iso_date(date_str: &str) -> Option<(i32, u32, u32)> {
+    if date_str.len() != 10 {
+        return None;
+    }
+    let y = date_str.get(0..4)?.parse().ok()?;
+    let m = date_str.get(5..7)?.parse().ok()?;
+    let d = date_str.get(8..10)?.parse().ok()?;
+    Some((y, m, d))
+}
+
+/// Howard Hinnant's civil-from-days / days-from-civil algorithms (UTC/local calendar arithmetic).
+pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y = i64::from(y) - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = i64::from(m) + if m > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + i64::from(m <= 2);
+    (y as i32, m as u32, d as u32)
+}
+
+fn local_tm(unix_secs: i64) -> libc::tm {
+    let t = unix_secs as libc::time_t;
+    let mut out = std::mem::MaybeUninit::<libc::tm>::zeroed();
+    // SAFETY: `t` is a valid stack time_t and `out` is valid writable storage for libc::tm.
+    unsafe {
+        libc::localtime_r(&t, out.as_mut_ptr());
+        out.assume_init()
+    }
+}
+
+pub fn today_local_ymd() -> (i32, u32, u32) {
+    let now_sec = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0i64, |d| d.as_secs() as i64);
+    let tm = local_tm(now_sec);
+    (
+        tm.tm_year + 1900,
+        (tm.tm_mon + 1).max(1) as u32,
+        tm.tm_mday.max(1) as u32,
+    )
+}
+
+pub fn format_local_short(unix_secs: i64) -> String {
+    format_local_timestamp(unix_secs, "%b %d, %H:%M")
+}
+
+pub fn format_local_timestamp(unix_secs: i64, fmt: &str) -> String {
+    let tm = local_tm(unix_secs);
+    let c_fmt = match std::ffi::CString::new(fmt) {
+        Ok(c) => c,
+        Err(_) => return unix_secs.to_string(),
+    };
+    let mut buf = [0u8; 64];
+    // SAFETY: `buf` is a writable 64-byte buffer, `c_fmt` is NUL-terminated, and `tm` is initialized.
+    let len = unsafe {
+        libc::strftime(
+            buf.as_mut_ptr().cast::<libc::c_char>(),
+            buf.len(),
+            c_fmt.as_ptr(),
+            &tm,
+        )
+    };
+    String::from_utf8_lossy(&buf[..len]).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::TestMode;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn civil_date_roundtrip_should_match() {
+        let days = days_from_civil(2026, 12, 18);
+        assert_eq!(civil_from_days(days), (2026, 12, 18));
+    }
+
+    #[test]
+    fn record_result_should_detect_personal_best() {
+        let store = StatsStore::open_memory();
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.reset(TestMode::Words, 2);
+        let t0 = Instant::now();
+        let w0 = engine.words[0].text.to_string();
+        let w1 = engine.words[1].text.to_string();
+        for c in w0.chars() {
+            engine.handle_key_at(c, t0);
+        }
+        engine.handle_key_at(' ', t0 + Duration::from_secs(1));
+        for c in w1.chars() {
+            engine.handle_key_at(c, t0 + Duration::from_secs(2));
+        }
+        assert!(store.record_result(&engine));
+        assert!(!store.record_result(&engine));
+        assert_eq!(store.detailed_overview().total_tests, 2);
+    }
+}
