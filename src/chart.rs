@@ -1,5 +1,5 @@
 use rune::tok::TextStyle;
-use rune::{Color, El, LineCap, Path, Shape, StrokeStyle, col, el, row, text};
+use rune::{Anim, Color, El, LineCap, Path, Shape, StrokeStyle, Transition, col, el, row, text};
 
 use crate::engine::TimelineSample;
 use crate::theme::Theme;
@@ -21,7 +21,7 @@ fn sample_x(sec: usize, min_sec: usize, max_sec: usize, plot_inner_w: f32) -> f3
     LEFT_M + SIDE_PAD + progress * plot_inner_w
 }
 
-fn spline_path(pts: &[[f32; 2]]) -> Path {
+fn spline_path(pts: &[[f32; 2]], min_y: f32, max_y: f32) -> Path {
     let mut path = Path::new();
     if pts.is_empty() {
         return path;
@@ -41,11 +41,11 @@ fn spline_path(pts: &[[f32; 2]]) -> Path {
         let p3 = if i + 2 < pts.len() { pts[i + 2] } else { p2 };
         let cp1 = [
             p1[0] + (p2[0] - p0[0]) * tension,
-            p1[1] + (p2[1] - p0[1]) * tension,
+            (p1[1] + (p2[1] - p0[1]) * tension).clamp(min_y, max_y),
         ];
         let cp2 = [
             p2[0] - (p3[0] - p1[0]) * tension,
-            p2[1] - (p3[1] - p1[1]) * tension,
+            (p2[1] - (p3[1] - p1[1]) * tension).clamp(min_y, max_y),
         ];
         path = path.cubic_to(cp1, cp2, p2);
     }
@@ -100,13 +100,13 @@ pub fn result_chart_view(
     }
 
     let accent = theme.accent;
-    let muted = theme.text_muted;
+    let subtle = theme.text_subtle;
     let err_col = theme.error;
 
     let mut shape = Shape::new().view_box(chart_w, CHART_H);
 
     // Outer frame border
-    let border_c = muted.alpha(0.14);
+    let border_c = subtle.alpha(0.22);
     shape = shape
         .line([LEFT_M, TOP_M], [LEFT_M + plot_w, TOP_M], 1.0, LineCap::Butt, border_c)
         .line([LEFT_M + plot_w, TOP_M], [LEFT_M + plot_w, TOP_M + plot_h], 1.0, LineCap::Butt, border_c)
@@ -117,14 +117,14 @@ pub fn result_chart_view(
     let num_grid = 4usize;
     for g in 1..num_grid {
         let y = TOP_M + plot_h - (g as f32 / num_grid as f32) * plot_h;
-        shape = shape.line([LEFT_M, y], [LEFT_M + plot_w, y], 1.0, LineCap::Butt, muted.alpha(0.06));
+        shape = shape.line([LEFT_M, y], [LEFT_M + plot_w, y], 1.0, LineCap::Butt, subtle.alpha(0.10));
     }
 
     // Vertical gridlines
     for sec in min_sec..=max_sec {
         if sec > min_sec && sec < max_sec {
             let x = sample_x(sec, min_sec, max_sec, plot_inner_w);
-            shape = shape.line([x, TOP_M], [x, TOP_M + plot_h], 1.0, LineCap::Butt, muted.alpha(0.04));
+            shape = shape.line([x, TOP_M], [x, TOP_M + plot_h], 1.0, LineCap::Butt, subtle.alpha(0.07));
         }
     }
 
@@ -136,7 +136,7 @@ pub fn result_chart_view(
             .move_to([LEFT_M, pb_y])
             .line_to([LEFT_M + plot_w, pb_y]);
         let style = StrokeStyle::new().with_dash_array([5.0, 4.0]);
-        shape = shape.stroke_path_styled(&pb_path, 1.2, &style, muted.alpha(0.45));
+        shape = shape.stroke_path_styled(&pb_path, 1.2, &style, subtle.alpha(0.55));
     }
 
     if !samples.is_empty() {
@@ -144,19 +144,21 @@ pub fn result_chart_view(
         let mut net_pts = Vec::with_capacity(samples.len());
         for s in samples {
             let x = sample_x(s.second, min_sec, max_sec, plot_inner_w);
-            let yr = TOP_M + plot_h - (s.raw_wpm / max_wpm) as f32 * plot_h;
-            let yn = TOP_M + plot_h - (s.wpm / max_wpm) as f32 * plot_h;
+            let yr = (TOP_M + plot_h - (s.raw_wpm / max_wpm) as f32 * plot_h)
+                .clamp(TOP_M, TOP_M + plot_h);
+            let yn = (TOP_M + plot_h - (s.wpm / max_wpm) as f32 * plot_h)
+                .clamp(TOP_M, TOP_M + plot_h);
             raw_pts.push([x, yr]);
             net_pts.push([x, yn]);
         }
 
-        let raw_path = spline_path(&raw_pts);
-        shape = shape.stroke_path(&raw_path, 1.8, LineCap::Round, muted.alpha(0.65));
+        let raw_path = spline_path(&raw_pts, TOP_M, TOP_M + plot_h);
+        shape = shape.stroke_path(&raw_path, 1.8, LineCap::Round, subtle.alpha(0.65));
         for pt in &raw_pts {
-            shape = circle_fill(shape, pt[0], pt[1], 2.0, muted.alpha(0.75));
+            shape = circle_fill(shape, pt[0], pt[1], 2.0, subtle.alpha(0.8));
         }
 
-        let net_path = spline_path(&net_pts);
+        let net_path = spline_path(&net_pts, TOP_M, TOP_M + plot_h);
         shape = shape.stroke_path(&net_path, 2.6, LineCap::Round, accent);
         for pt in &net_pts {
             shape = circle_fill(shape, pt[0], pt[1], 2.5, accent);
@@ -165,54 +167,109 @@ pub fn result_chart_view(
         for s in samples {
             if s.errors > 0 {
                 let x = sample_x(s.second, min_sec, max_sec, plot_inner_w);
-                let ey = TOP_M + plot_h - (s.errors as f32 / max_errors as f32) * plot_h;
+                let ey = (TOP_M + plot_h - (s.errors as f32 / max_errors as f32) * plot_h)
+                    .clamp(TOP_M, TOP_M + plot_h);
                 shape = circle_fill(shape, x, ey, 5.5, err_col.alpha(0.25));
                 shape = circle_fill(shape, x, ey, 3.2, err_col.alpha(0.95));
             }
         }
     }
 
-    // Hover crosshair & halos
-    let mut overlay = el().key("chart-overlay").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    // Hover crosshair & halos (no animation: functional chart scrubbing must feel instant).
+    let mut overlay = el()
+        .key("chart-overlay")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .instant_changes();
+
+    // Rotated axis titles matching pace
+    let axis_mid_y = TOP_M + plot_h * 0.5;
+    overlay = overlay
+        .child(
+            el().w(plot_h)
+                .h(14.0)
+                .center()
+                .absolute(10.0 - plot_h * 0.5, axis_mid_y - 7.0)
+                .rotate(-std::f32::consts::FRAC_PI_2)
+                .child(
+                    text("Words per Minute")
+                        .font(TextStyle::new(10.5, 500.0).lh(12.0))
+                        .color(subtle.alpha(0.68))
+                        .nowrap(),
+                ),
+        )
+        .child(
+            el().w(plot_h)
+                .h(14.0)
+                .center()
+                .absolute(LEFT_M + plot_w + 32.0 - plot_h * 0.5, axis_mid_y - 7.0)
+                .rotate(std::f32::consts::FRAC_PI_2)
+                .child(
+                    text("Errors")
+                        .font(TextStyle::new(10.5, 500.0).lh(12.0))
+                        .color(err_col.alpha(0.68))
+                        .nowrap(),
+                ),
+        );
+
+    if samples.is_empty() {
+        overlay = overlay.child(
+            el().w(plot_w)
+                .h(plot_h)
+                .center()
+                .absolute(LEFT_M, TOP_M)
+                .child(
+                    text("not enough data")
+                        .font(TextStyle::new(13.0, 500.0))
+                        .color(subtle.alpha(0.6)),
+                ),
+        );
+    }
+
     if let Some(idx) = hovered_idx.filter(|&i| i < samples.len()) {
         let s = samples[idx];
         let hx = sample_x(s.second, min_sec, max_sec, plot_inner_w);
-        let hy_net = TOP_M + plot_h - (s.wpm / max_wpm) as f32 * plot_h;
-        let hy_raw = TOP_M + plot_h - (s.raw_wpm / max_wpm) as f32 * plot_h;
+        let hy_net = (TOP_M + plot_h - (s.wpm / max_wpm) as f32 * plot_h)
+            .clamp(TOP_M, TOP_M + plot_h);
+        let hy_raw = (TOP_M + plot_h - (s.raw_wpm / max_wpm) as f32 * plot_h)
+            .clamp(TOP_M, TOP_M + plot_h);
         let ch_path = Path::new().move_to([hx, TOP_M]).line_to([hx, TOP_M + plot_h]);
         let ch_style = StrokeStyle::new().with_dash_array([3.0, 3.0]);
-        shape = shape.stroke_path_styled(&ch_path, 1.0, &ch_style, muted.alpha(0.32));
+        shape = shape.stroke_path_styled(&ch_path, 1.0, &ch_style, subtle.alpha(0.42));
         shape = circle_fill(shape, hx, hy_net, 6.0, accent.alpha(0.30));
         shape = circle_fill(shape, hx, hy_net, 3.0, accent);
-        shape = circle_fill(shape, hx, hy_raw, 5.0, muted.alpha(0.30));
-        shape = circle_fill(shape, hx, hy_raw, 2.5, muted.alpha(0.85));
+        shape = circle_fill(shape, hx, hy_raw, 5.0, subtle.alpha(0.30));
+        shape = circle_fill(shape, hx, hy_raw, 2.5, subtle.alpha(0.9));
 
-        let tip_w = 132.0;
+        let tip_est_w = 148.0;
         let tip_h = if s.errors > 0 { 60.0 } else { 44.0 };
-        let mut tip_x = hx + 10.0;
-        if tip_x + tip_w > LEFT_M + plot_w {
-            tip_x = hx - tip_w - 10.0;
+        let mut tip_x = hx + 12.0;
+        if tip_x + tip_est_w > LEFT_M + plot_w {
+            tip_x = (hx - tip_est_w - 12.0).max(LEFT_M + 4.0);
         }
-        let mut tip_y = hy_net.min(hy_raw) - tip_h - 6.0;
+        let mut tip_y = hy_net.min(hy_raw) - tip_h - 8.0;
         if tip_y < TOP_M {
             tip_y = TOP_M + 6.0;
         }
+        let sec_suffix = if s.second == 1 { "" } else { "s" };
 
         let mut tip = col()
             .key("chart-tooltip")
-            .w(tip_w)
+            .min_w(128.0)
             .h(tip_h)
             .px(10.0)
             .py(6.0)
             .gap(2.0)
             .radius(6.0)
-            .fill(theme.surface.alpha(0.95))
+            .fill(theme.surface.alpha(0.96))
             .border(1.0, theme.border)
+            .transition(Transition::none())
+            .frame_motion(Anim::INSTANT)
             .absolute(tip_x, tip_y)
             .child(
-                text(format!("{} second", s.second))
-                    .font(TextStyle::new(11.0, 400.0))
-                    .color(muted.alpha(0.8)),
+                text(format!("{} second{sec_suffix}", s.second))
+                    .font(TextStyle::new(11.0, 400.0).features("'tnum' 1"))
+                    .color(subtle.alpha(0.85))
+                    .nowrap(),
             )
             .child(
                 row()
@@ -220,21 +277,24 @@ pub fn result_chart_view(
                     .items_center()
                     .child(
                         text(format!("{} wpm", s.wpm.round() as i32))
-                            .font(TextStyle::new(12.5, 600.0))
-                            .color(accent),
+                            .font(TextStyle::new(12.5, 600.0).features("'tnum' 1"))
+                            .color(accent)
+                            .nowrap(),
                     )
                     .child(
                         text(format!("raw {}", s.raw_wpm.round() as i32))
-                            .font(TextStyle::new(11.0, 400.0))
-                            .color(muted.alpha(0.85)),
+                            .font(TextStyle::new(11.0, 400.0).features("'tnum' 1"))
+                            .color(subtle.alpha(0.9))
+                            .nowrap(),
                     ),
             );
         if s.errors > 0 {
             let suffix = if s.errors > 1 { "s" } else { "" };
             tip = tip.child(
                 text(format!("{} error{suffix}", s.errors))
-                    .font(TextStyle::new(11.0, 500.0))
-                    .color(err_col),
+                    .font(TextStyle::new(11.0, 500.0).features("'tnum' 1"))
+                    .color(err_col)
+                    .nowrap(),
             );
         }
         overlay = overlay.child(tip);
@@ -251,8 +311,9 @@ pub fn result_chart_view(
                 .absolute(0.0, ly)
                 .child(
                     text(val.to_string())
-                        .font(TextStyle::new(10.5, 400.0).features("'tnum' 1"))
-                        .color(muted.alpha(0.5)),
+                        .font(TextStyle::new(10.5, 400.0).lh(12.0).features("'tnum' 1"))
+                        .color(subtle.alpha(0.75))
+                        .nowrap(),
                 ),
         );
     }
@@ -266,8 +327,9 @@ pub fn result_chart_view(
         overlay = overlay.child(
             el().absolute(LEFT_M + plot_w + 8.0, ly).child(
                 text(e.to_string())
-                    .font(TextStyle::new(10.5, 400.0).features("'tnum' 1"))
-                    .color(err_col.alpha(0.45)),
+                    .font(TextStyle::new(10.5, 400.0).lh(12.0).features("'tnum' 1"))
+                    .color(err_col.alpha(0.75))
+                    .nowrap(),
             ),
         );
         e += err_step;
@@ -291,28 +353,33 @@ pub fn result_chart_view(
                     .absolute(x - 14.0, TOP_M + plot_h + 6.0)
                     .child(
                         text(sec.to_string())
-                            .font(TextStyle::new(10.5, 400.0).features("'tnum' 1"))
-                            .color(muted.alpha(0.5)),
+                            .font(TextStyle::new(10.5, 400.0).lh(12.0).features("'tnum' 1"))
+                            .color(subtle.alpha(0.75))
+                            .nowrap(),
                     ),
             );
         }
     }
 
-    // PB Badge on top
+    // PB Badge centered accurately over the plot area
     if has_pb {
-        let mut badge_y = pb_y - 10.0;
-        badge_y = badge_y.clamp(TOP_M + 2.0, TOP_M + plot_h - 22.0);
+        let badge_y = (pb_y - 10.0).clamp(TOP_M + 2.0, TOP_M + plot_h - 22.0);
         overlay = overlay.child(
-            el().h(20.0)
-                .px(8.0)
-                .radius(4.0)
-                .center()
-                .fill(muted.alpha(0.92))
-                .absolute(LEFT_M + plot_w * 0.5 - 30.0, badge_y)
+            el().w(plot_w)
+                .justify_center()
+                .absolute(LEFT_M, badge_y)
                 .child(
-                    text(format!("PB: {pb_wpm:.1}"))
-                        .font(TextStyle::new(10.5, 700.0))
-                        .color(theme.bg),
+                    el().h(20.0)
+                        .px(8.0)
+                        .radius(4.0)
+                        .center()
+                        .fill(subtle.alpha(0.92))
+                        .child(
+                            text(format!("PB: {pb_wpm:.1}"))
+                                .font(TextStyle::new(10.5, 700.0).features("'tnum' 1"))
+                                .color(theme.bg)
+                                .nowrap(),
+                        ),
                 ),
         );
     }

@@ -63,13 +63,16 @@ pub fn heatmap_view(
         }
     }
 
-    let mut overlay = el().key("heatmap-overlay").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let mut overlay = el()
+        .key("heatmap-overlay")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .instant_changes();
     for (label, row_idx) in [("mon", 0.0_f32), ("wed", 2.0), ("fri", 4.0)] {
         overlay = overlay.child(
             el().absolute(2.0, TOP_M + row_idx * step).child(
                 text(label)
                     .font(TextStyle::new(9.5, 400.0))
-                    .color(muted.alpha(0.5)),
+                    .color(theme.text_subtle.alpha(0.75)),
             ),
         );
     }
@@ -89,7 +92,7 @@ pub fn heatmap_view(
                                 el().absolute(LEFT_M + w as f32 * step, 2.0).child(
                                     text(MONTH_NAMES[m as usize])
                                         .font(TextStyle::new(9.5, 400.0))
-                                        .color(muted.alpha(0.6)),
+                                        .color(theme.text_subtle.alpha(0.75)),
                                 ),
                             );
                             last_label_week = w as isize;
@@ -150,15 +153,17 @@ pub fn heatmap_view(
             }
         });
 
-    let footer_left = if let Some(msg) = hover_text {
-        text(msg)
-            .font(TextStyle::new(11.0, 500.0))
-            .color(theme.text_subtle)
-    } else {
-        text("")
-            .font(TextStyle::new(11.0, 400.0))
-            .color(theme.text_subtle)
-    };
+    let footer_left = el().h(16.0).items_center().child(
+        if let Some(msg) = hover_text {
+            text(msg)
+                .font(TextStyle::new(11.0, 500.0).features("'tnum' 1"))
+                .color(theme.text_subtle)
+        } else {
+            text("")
+                .font(TextStyle::new(11.0, 400.0))
+                .color(theme.text_subtle)
+        },
+    );
 
     col()
         .key("stats-heatmap")
