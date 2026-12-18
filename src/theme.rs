@@ -17,8 +17,46 @@ pub struct Theme {
     pub text_muted: Color,
     pub text_subtle: Color,
     pub accent: Color,
+    pub accent_fg: Color,
+    pub swatch_fg: Color,
     pub error: Color,
     pub overflow: Color,
+}
+
+fn srgb_channel_lum(c: u8) -> f32 {
+    let s = c as f32 / 255.0;
+    if s <= 0.03928 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn relative_luminance(hex: u32) -> f32 {
+    let r = srgb_channel_lum(((hex >> 16) & 0xFF) as u8);
+    let g = srgb_channel_lum(((hex >> 8) & 0xFF) as u8);
+    let b = srgb_channel_lum((hex & 0xFF) as u8);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn contrast_ratio(l1: f32, l2: f32) -> f32 {
+    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+fn accent_ink(accent: u32, bg: u32) -> Color {
+    let la = relative_luminance(accent);
+    let lb = relative_luminance(bg);
+    if contrast_ratio(la, lb) >= 4.5 {
+        return rgb(bg);
+    }
+    let dark = 0x16181a;
+    let light = 0xf8f8f2;
+    if contrast_ratio(la, relative_luminance(dark)) >= contrast_ratio(la, relative_luminance(light)) {
+        rgb(dark)
+    } else {
+        rgb(light)
+    }
 }
 
 fn rgb(hex: u32) -> Color {
@@ -46,6 +84,21 @@ fn mix_srgb(a: u32, b: u32, weight_b: f32) -> Color {
         (ca * wa + cb * weight_b).round().clamp(0.0, 255.0) as u8
     };
     Color::srgb_u8(ch(16), ch(8), ch(0))
+}
+
+fn swatch_ink(text: u32, bg: u32) -> Color {
+    let lt = relative_luminance(text);
+    let lb = relative_luminance(bg);
+    if contrast_ratio(lt, lb) >= 4.0 {
+        return rgb(text);
+    }
+    let dark = 0x16181a;
+    let light = 0xf8f8f2;
+    if contrast_ratio(lb, relative_luminance(dark)) >= contrast_ratio(lb, relative_luminance(light)) {
+        rgb(dark)
+    } else {
+        rgb(light)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -79,6 +132,8 @@ fn make_theme(
         text_muted: rgb(text_muted),
         text_subtle: rgb(text_subtle),
         accent: rgb(accent),
+        accent_fg: accent_ink(accent, bg),
+        swatch_fg: swatch_ink(text, bg),
         error: rgb(error),
         overflow: rgb(overflow),
     }
