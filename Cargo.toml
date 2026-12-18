@@ -1,0 +1,56 @@
+[package]
+name = "pace-rune"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Minimalistic, keyboard-centric typing experience ported to Rune."
+
+[features]
+default = ["devtools"]
+devtools = ["rune/devtools"]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd384de0faf80dd2466e21", default-features = false, features = [
+    "a11y-tree",
+    "direct-vulkan",
+    "embedded-sans",
+    "full-runtime",
+    "headless",
+    "icons",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "text-edit",
+    "text-full",
+    "uber-shaders",
+    "wayland-csd-frame",
+    "wayland-csd-title",
+] }
+rusqlite = "0.37"
+libc = "0.2"
+
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+panic = "abort"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+redundant_clone = "warn"
+needless_collect = "warn"
+large_enum_variant = "warn"

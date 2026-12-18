@@ -1,0 +1,9 @@
+# CPU & RAM protection for this laptop (i5-8365U, 4C/8T, 7.6 GiB RAM).
+# Intentionally does NOT set target-dir, rustc-wrapper, linker, or rustflags
+# so your global ~/.cargo/config.toml (shared target-dir, sccache, clang + mold) stays active.
+[build]
+jobs = 2
+
+[alias]
+ck = "check --tests"
+ck-lean = "check --no-default-features"
