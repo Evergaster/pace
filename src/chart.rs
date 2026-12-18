@@ -1,16 +1,19 @@
 use rune::tok::TextStyle;
-use rune::{Anim, Color, El, LineCap, Path, Shape, StrokeStyle, Transition, col, el, row, text};
+use rune::{
+    Anim, Color, El, Family, LineCap, Path, Shape, StrokeStyle, Transition, col, el, row, text,
+};
 
 use crate::engine::TimelineSample;
 use crate::theme::Theme;
 use crate::AppState;
 
-const LEFT_M: f32 = 48.0;
-const RIGHT_M: f32 = 44.0;
-const TOP_M: f32 = 22.0;
-const BOTTOM_M: f32 = 24.0;
-const SIDE_PAD: f32 = 14.0;
-const CHART_H: f32 = 264.0;
+const MONO_FAMILY: Family = Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
+const LEFT_M: f32 = 42.0;
+const RIGHT_M: f32 = 34.0;
+const TOP_M: f32 = 28.0;
+const BOTTOM_M: f32 = 26.0;
+const SIDE_PAD: f32 = 10.0;
+const CHART_H: f32 = 248.0;
 
 fn sample_x(sec: usize, min_sec: usize, max_sec: usize, plot_inner_w: f32) -> f32 {
     let progress = if max_sec > min_sec {
@@ -50,6 +53,40 @@ fn spline_path(pts: &[[f32; 2]], min_y: f32, max_y: f32) -> Path {
         path = path.cubic_to(cp1, cp2, p2);
     }
     path
+}
+
+fn area_path(pts: &[[f32; 2]], min_y: f32, max_y: f32) -> Path {
+    let mut path = Path::new();
+    let (Some(first), Some(last)) = (pts.first(), pts.last()) else {
+        return path;
+    };
+    path = path.move_to([first[0], max_y]).line_to(*first);
+    if pts.len() == 2 {
+        path = path.line_to(*last);
+    } else if pts.len() > 2 {
+        let tension = 0.22_f32;
+        for i in 0..pts.len() - 1 {
+            let p0 = if i > 0 { pts[i - 1] } else { pts[i] };
+            let p1 = pts[i];
+            let p2 = pts[i + 1];
+            let p3 = if i + 2 < pts.len() { pts[i + 2] } else { p2 };
+            let cp1 = [
+                p1[0] + (p2[0] - p0[0]) * tension,
+                (p1[1] + (p2[1] - p0[1]) * tension).clamp(min_y, max_y),
+            ];
+            let cp2 = [
+                p2[0] - (p3[0] - p1[0]) * tension,
+                (p2[1] - (p3[1] - p1[1]) * tension).clamp(min_y, max_y),
+            ];
+            path = path.cubic_to(cp1, cp2, p2);
+        }
+    }
+    path.line_to([last[0], max_y]).close()
+}
+
+fn error_mark(s: Shape, cx: f32, cy: f32, r: f32, color: Color) -> Shape {
+    s.line([cx - r, cy - r], [cx + r, cy + r], 1.8, LineCap::Round, color)
+        .line([cx + r, cy - r], [cx - r, cy + r], 1.8, LineCap::Round, color)
 }
 
 fn circle_fill(mut s: Shape, cx: f32, cy: f32, r: f32, color: Color) -> Shape {
@@ -104,39 +141,41 @@ pub fn result_chart_view(
     let err_col = theme.error;
 
     let mut shape = Shape::new().view_box(chart_w, CHART_H);
+    let baseline_y = TOP_M + plot_h;
 
-    // Outer frame border
-    let border_c = subtle.alpha(0.22);
-    shape = shape
-        .line([LEFT_M, TOP_M], [LEFT_M + plot_w, TOP_M], 1.0, LineCap::Butt, border_c)
-        .line([LEFT_M + plot_w, TOP_M], [LEFT_M + plot_w, TOP_M + plot_h], 1.0, LineCap::Butt, border_c)
-        .line([LEFT_M + plot_w, TOP_M + plot_h], [LEFT_M, TOP_M + plot_h], 1.0, LineCap::Butt, border_c)
-        .line([LEFT_M, TOP_M + plot_h], [LEFT_M, TOP_M], 1.0, LineCap::Butt, border_c);
-
-    // Horizontal gridlines
+    // Minimal Monkeytype-style guides: no heavy outer box, just soft horizontal lines.
     let num_grid = 4usize;
-    for g in 1..num_grid {
-        let y = TOP_M + plot_h - (g as f32 / num_grid as f32) * plot_h;
-        shape = shape.line([LEFT_M, y], [LEFT_M + plot_w, y], 1.0, LineCap::Butt, subtle.alpha(0.10));
+    for g in 0..=num_grid {
+        let y = baseline_y - (g as f32 / num_grid as f32) * plot_h;
+        let alpha = if g == 0 { 0.22 } else { 0.08 };
+        shape = shape.line([LEFT_M, y], [LEFT_M + plot_w, y], 1.0, LineCap::Butt, subtle.alpha(alpha));
     }
 
-    // Vertical gridlines
+    // Subtle vertical guides only on major tick steps.
+    let total_secs = max_sec.saturating_sub(min_sec);
+    let tick_step = if total_secs <= 12 {
+        1
+    } else if total_secs <= 30 {
+        2
+    } else {
+        5
+    };
     for sec in min_sec..=max_sec {
-        if sec > min_sec && sec < max_sec {
+        if sec > min_sec && sec < max_sec && (sec - min_sec).is_multiple_of(tick_step) {
             let x = sample_x(sec, min_sec, max_sec, plot_inner_w);
-            shape = shape.line([x, TOP_M], [x, TOP_M + plot_h], 1.0, LineCap::Butt, subtle.alpha(0.07));
+            shape = shape.line([x, TOP_M], [x, baseline_y], 1.0, LineCap::Butt, subtle.alpha(0.05));
         }
     }
 
     // Dashed PB reference line
     let has_pb = pb_wpm > 0.0;
-    let pb_y = TOP_M + plot_h - (pb_wpm / max_wpm) as f32 * plot_h;
+    let pb_y = (baseline_y - (pb_wpm / max_wpm) as f32 * plot_h).clamp(TOP_M, baseline_y);
     if has_pb {
         let pb_path = Path::new()
             .move_to([LEFT_M, pb_y])
             .line_to([LEFT_M + plot_w, pb_y]);
-        let style = StrokeStyle::new().with_dash_array([5.0, 4.0]);
-        shape = shape.stroke_path_styled(&pb_path, 1.2, &style, subtle.alpha(0.55));
+        let style = StrokeStyle::new().with_dash_array([4.0, 4.0]);
+        shape = shape.stroke_path_styled(&pb_path, 1.0, &style, subtle.alpha(0.45));
     }
 
     if !samples.is_empty() {
@@ -144,33 +183,43 @@ pub fn result_chart_view(
         let mut net_pts = Vec::with_capacity(samples.len());
         for s in samples {
             let x = sample_x(s.second, min_sec, max_sec, plot_inner_w);
-            let yr = (TOP_M + plot_h - (s.raw_wpm / max_wpm) as f32 * plot_h)
-                .clamp(TOP_M, TOP_M + plot_h);
-            let yn = (TOP_M + plot_h - (s.wpm / max_wpm) as f32 * plot_h)
-                .clamp(TOP_M, TOP_M + plot_h);
+            let yr = (baseline_y - (s.raw_wpm / max_wpm) as f32 * plot_h)
+                .clamp(TOP_M, baseline_y);
+            let yn = (baseline_y - (s.wpm / max_wpm) as f32 * plot_h)
+                .clamp(TOP_M, baseline_y);
             raw_pts.push([x, yr]);
             net_pts.push([x, yn]);
         }
 
-        let raw_path = spline_path(&raw_pts, TOP_M, TOP_M + plot_h);
-        shape = shape.stroke_path(&raw_path, 1.8, LineCap::Round, subtle.alpha(0.65));
+        // Translucent fill beneath the net WPM curve for calm depth.
+        if net_pts.len() >= 2 {
+            let fill_p = area_path(&net_pts, TOP_M, baseline_y);
+            shape = shape.fill_path(&fill_p, accent.alpha(0.09));
+        }
+
+        // Dashed subtle raw WPM spline so net vs raw read instantaneously.
+        let raw_path = spline_path(&raw_pts, TOP_M, baseline_y);
+        let raw_style = StrokeStyle::new().with_dash_array([4.0, 4.0]);
+        shape = shape.stroke_path_styled(&raw_path, 1.6, &raw_style, subtle.alpha(0.55));
         for pt in &raw_pts {
-            shape = circle_fill(shape, pt[0], pt[1], 2.0, subtle.alpha(0.8));
+            shape = circle_fill(shape, pt[0], pt[1], 1.8, subtle.alpha(0.7));
         }
 
-        let net_path = spline_path(&net_pts, TOP_M, TOP_M + plot_h);
-        shape = shape.stroke_path(&net_path, 2.6, LineCap::Round, accent);
+        // Primary solid net WPM spline.
+        let net_path = spline_path(&net_pts, TOP_M, baseline_y);
+        shape = shape.stroke_path(&net_path, 2.5, LineCap::Round, accent);
         for pt in &net_pts {
-            shape = circle_fill(shape, pt[0], pt[1], 2.5, accent);
+            shape = circle_fill(shape, pt[0], pt[1], 2.4, accent);
         }
 
+        // Crisp red cross marks for error counts.
         for s in samples {
             if s.errors > 0 {
                 let x = sample_x(s.second, min_sec, max_sec, plot_inner_w);
-                let ey = (TOP_M + plot_h - (s.errors as f32 / max_errors as f32) * plot_h)
-                    .clamp(TOP_M, TOP_M + plot_h);
-                shape = circle_fill(shape, x, ey, 5.5, err_col.alpha(0.25));
-                shape = circle_fill(shape, x, ey, 3.2, err_col.alpha(0.95));
+                let ey = (baseline_y - (s.errors as f32 / max_errors as f32) * plot_h)
+                    .clamp(TOP_M + 4.0, baseline_y - 4.0);
+                shape = circle_fill(shape, x, ey, 6.0, err_col.alpha(0.14));
+                shape = error_mark(shape, x, ey, 3.2, err_col.alpha(0.95));
             }
         }
     }
@@ -181,44 +230,45 @@ pub fn result_chart_view(
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .instant_changes();
 
-    // Clean horizontal axis titles and compact series legend (readable without tilting).
+    // Clean horizontal axis titles and compact series legend with breathing room above top tick.
     overlay = overlay
         .child(
-            el().w(LEFT_M - 8.0)
+            el().w(LEFT_M - 10.0)
                 .justify_end()
-                .absolute(0.0, 0.0)
+                .absolute(0.0, 2.0)
                 .child(
                     text("wpm")
-                        .font(TextStyle::new(10.0, 600.0).lh(12.0))
-                        .color(accent.alpha(0.8))
+                        .font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0))
+                        .color(accent.alpha(0.85))
                         .nowrap(),
                 ),
         )
         .child(
             row()
-                .gap(12.0)
+                .gap(14.0)
                 .items_center()
-                .absolute(LEFT_M + 4.0, 0.0)
+                .absolute(LEFT_M + 2.0, 2.0)
                 .child(
                     row().gap(5.0).items_center()
-                        .child(el().size(6.0, 6.0).radius(3.0).fill(accent))
-                        .child(text("net").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.8)).nowrap()),
+                        .child(el().w(10.0).h(2.0).radius(1.0).fill(accent))
+                        .child(text("net").font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0)).color(subtle.alpha(0.85)).nowrap()),
                 )
                 .child(
                     row().gap(5.0).items_center()
-                        .child(el().size(6.0, 6.0).radius(3.0).fill(subtle.alpha(0.8)))
-                        .child(text("raw").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
+                        .child(el().w(4.0).h(1.5).radius(1.0).fill(subtle.alpha(0.65)))
+                        .child(el().w(4.0).h(1.5).radius(1.0).fill(subtle.alpha(0.65)))
+                        .child(text("raw").font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
                 )
                 .child(
                     row().gap(5.0).items_center()
-                        .child(el().size(6.0, 6.0).radius(3.0).fill(err_col.alpha(0.9)))
-                        .child(text("errors").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
+                        .child(text("×").font(TextStyle::new(11.0, 700.0).family(MONO_FAMILY).lh(12.0)).color(err_col.alpha(0.95)).nowrap())
+                        .child(text("err").font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
                 ),
         )
         .child(
-            el().absolute(LEFT_M + plot_w + 8.0, 0.0).child(
+            el().absolute(LEFT_M + plot_w + 10.0, 2.0).child(
                 text("err")
-                    .font(TextStyle::new(10.0, 600.0).lh(12.0))
+                    .font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0))
                     .color(err_col.alpha(0.8))
                     .nowrap(),
             ),
@@ -232,8 +282,8 @@ pub fn result_chart_view(
                 .absolute(LEFT_M, TOP_M)
                 .child(
                     text("not enough data")
-                        .font(TextStyle::new(13.0, 500.0))
-                        .color(subtle.alpha(0.6)),
+                        .font(TextStyle::new(12.5, 500.0).family(MONO_FAMILY))
+                        .color(subtle.alpha(0.65)),
                 ),
         );
     }
@@ -241,17 +291,17 @@ pub fn result_chart_view(
     if let Some(idx) = hovered_idx.filter(|&i| i < samples.len()) {
         let s = samples[idx];
         let hx = sample_x(s.second, min_sec, max_sec, plot_inner_w);
-        let hy_net = (TOP_M + plot_h - (s.wpm / max_wpm) as f32 * plot_h)
-            .clamp(TOP_M, TOP_M + plot_h);
-        let hy_raw = (TOP_M + plot_h - (s.raw_wpm / max_wpm) as f32 * plot_h)
-            .clamp(TOP_M, TOP_M + plot_h);
-        let ch_path = Path::new().move_to([hx, TOP_M]).line_to([hx, TOP_M + plot_h]);
-        let ch_style = StrokeStyle::new().with_dash_array([3.0, 3.0]);
-        shape = shape.stroke_path_styled(&ch_path, 1.0, &ch_style, subtle.alpha(0.42));
-        shape = circle_fill(shape, hx, hy_net, 6.0, accent.alpha(0.30));
+        let hy_net = (baseline_y - (s.wpm / max_wpm) as f32 * plot_h)
+            .clamp(TOP_M, baseline_y);
+        let hy_raw = (baseline_y - (s.raw_wpm / max_wpm) as f32 * plot_h)
+            .clamp(TOP_M, baseline_y);
+        let ch_path = Path::new().move_to([hx, TOP_M]).line_to([hx, baseline_y]);
+        let ch_style = StrokeStyle::new().with_dash_array([2.5, 3.0]);
+        shape = shape.stroke_path_styled(&ch_path, 1.0, &ch_style, subtle.alpha(0.45));
+        shape = circle_fill(shape, hx, hy_net, 6.0, accent.alpha(0.28));
         shape = circle_fill(shape, hx, hy_net, 3.0, accent);
-        shape = circle_fill(shape, hx, hy_raw, 5.0, subtle.alpha(0.30));
-        shape = circle_fill(shape, hx, hy_raw, 2.5, subtle.alpha(0.9));
+        shape = circle_fill(shape, hx, hy_raw, 4.5, subtle.alpha(0.24));
+        shape = circle_fill(shape, hx, hy_raw, 2.2, subtle.alpha(0.9));
 
         let tip_est_w = 148.0;
         let tip_h = if s.errors > 0 { 60.0 } else { 44.0 };
@@ -273,14 +323,14 @@ pub fn result_chart_view(
             .py(6.0)
             .gap(2.0)
             .radius(6.0)
-            .fill(theme.surface.alpha(0.96))
+            .fill(theme.bg.alpha(0.96))
             .border(1.0, theme.border)
             .transition(Transition::none())
             .frame_motion(Anim::INSTANT)
             .absolute(tip_x, tip_y)
             .child(
                 text(format!("{} second{sec_suffix}", s.second))
-                    .font(TextStyle::new(11.0, 400.0).features("'tnum' 1"))
+                    .font(TextStyle::new(10.5, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
                     .color(subtle.alpha(0.85))
                     .nowrap(),
             )
@@ -290,13 +340,13 @@ pub fn result_chart_view(
                     .items_center()
                     .child(
                         text(format!("{} wpm", s.wpm.round() as i32))
-                            .font(TextStyle::new(12.5, 600.0).features("'tnum' 1"))
+                            .font(TextStyle::new(12.0, 700.0).family(MONO_FAMILY).features("'tnum' 1"))
                             .color(accent)
                             .nowrap(),
                     )
                     .child(
                         text(format!("raw {}", s.raw_wpm.round() as i32))
-                            .font(TextStyle::new(11.0, 400.0).features("'tnum' 1"))
+                            .font(TextStyle::new(10.5, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
                             .color(subtle.alpha(0.9))
                             .nowrap(),
                     ),
@@ -305,7 +355,7 @@ pub fn result_chart_view(
             let suffix = if s.errors > 1 { "s" } else { "" };
             tip = tip.child(
                 text(format!("{} error{suffix}", s.errors))
-                    .font(TextStyle::new(11.0, 500.0).features("'tnum' 1"))
+                    .font(TextStyle::new(10.5, 500.0).family(MONO_FAMILY).features("'tnum' 1"))
                     .color(err_col)
                     .nowrap(),
             );
@@ -316,16 +366,15 @@ pub fn result_chart_view(
     // Y-axis left labels (WPM)
     for g in 0..=num_grid {
         let val = ((max_wpm / num_grid as f64) * g as f64).round() as i32;
-        let y = TOP_M + plot_h - (g as f32 / num_grid as f32) * plot_h;
-        let ly = if g == 0 { y - 14.0 } else { y - 6.0 };
+        let y = baseline_y - (g as f32 / num_grid as f32) * plot_h;
         overlay = overlay.child(
-            el().w(LEFT_M - 8.0)
+            el().w(LEFT_M - 10.0)
                 .justify_end()
-                .absolute(0.0, ly)
+                .absolute(0.0, y - 6.0)
                 .child(
                     text(val.to_string())
-                        .font(TextStyle::new(10.5, 400.0).lh(12.0).features("'tnum' 1"))
-                        .color(subtle.alpha(0.75))
+                        .font(TextStyle::new(10.0, 400.0).family(MONO_FAMILY).lh(12.0).features("'tnum' 1"))
+                        .color(subtle.alpha(0.7))
                         .nowrap(),
                 ),
         );
@@ -335,13 +384,12 @@ pub fn result_chart_view(
     let err_step = if max_errors > 6 { 2 } else { 1 };
     let mut e = 0usize;
     while e <= max_errors {
-        let y = TOP_M + plot_h - (e as f32 / max_errors as f32) * plot_h;
-        let ly = if e == 0 { y - 14.0 } else { y - 6.0 };
+        let y = baseline_y - (e as f32 / max_errors as f32) * plot_h;
         overlay = overlay.child(
-            el().absolute(LEFT_M + plot_w + 8.0, ly).child(
+            el().absolute(LEFT_M + plot_w + 10.0, y - 6.0).child(
                 text(e.to_string())
-                    .font(TextStyle::new(10.5, 400.0).lh(12.0).features("'tnum' 1"))
-                    .color(err_col.alpha(0.75))
+                    .font(TextStyle::new(10.0, 400.0).family(MONO_FAMILY).lh(12.0).features("'tnum' 1"))
+                    .color(err_col.alpha(0.65))
                     .nowrap(),
             ),
         );
@@ -349,48 +397,39 @@ pub fn result_chart_view(
     }
 
     // X-axis tick labels
-    let total_secs = max_sec.saturating_sub(min_sec);
-    let tick_step = if total_secs <= 12 {
-        1
-    } else if total_secs <= 30 {
-        2
-    } else {
-        5
-    };
     for sec in min_sec..=max_sec {
         if (sec - min_sec).is_multiple_of(tick_step) || sec == min_sec || sec == max_sec {
             let x = sample_x(sec, min_sec, max_sec, plot_inner_w);
             overlay = overlay.child(
                 el().w(28.0)
                     .justify_center()
-                    .absolute(x - 14.0, TOP_M + plot_h + 6.0)
+                    .absolute(x - 14.0, baseline_y + 8.0)
                     .child(
                         text(sec.to_string())
-                            .font(TextStyle::new(10.5, 400.0).lh(12.0).features("'tnum' 1"))
-                            .color(subtle.alpha(0.75))
+                            .font(TextStyle::new(10.0, 400.0).family(MONO_FAMILY).lh(12.0).features("'tnum' 1"))
+                            .color(subtle.alpha(0.7))
                             .nowrap(),
                     ),
             );
         }
     }
 
-    // PB Badge centered accurately over the plot area
+    // Quiet PB label tucked cleanly at the right inside edge so it never covers the curve.
     if has_pb {
-        let badge_y = (pb_y - 10.0).clamp(TOP_M + 2.0, TOP_M + plot_h - 22.0);
+        let badge_y = (pb_y - 18.0).clamp(TOP_M + 2.0, baseline_y - 20.0);
         overlay = overlay.child(
-            el().w(plot_w)
-                .justify_center()
+            el().w(plot_w - 6.0)
+                .justify_end()
                 .absolute(LEFT_M, badge_y)
                 .child(
-                    el().h(20.0)
-                        .px(8.0)
+                    el().px(6.0)
+                        .py(2.0)
                         .radius(4.0)
-                        .center()
-                        .fill(subtle.alpha(0.92))
+                        .fill(theme.bg.alpha(0.88))
                         .child(
-                            text(format!("PB: {pb_wpm:.1}"))
-                                .font(TextStyle::new(10.5, 700.0).features("'tnum' 1"))
-                                .color(theme.bg)
+                            text(format!("pb {}", pb_wpm.round() as i32))
+                                .font(TextStyle::new(10.0, 600.0).family(MONO_FAMILY).lh(12.0).features("'tnum' 1"))
+                                .color(subtle.alpha(0.9))
                                 .nowrap(),
                         ),
                 ),
