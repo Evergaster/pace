@@ -1,5 +1,7 @@
 use rune::tok::TextStyle;
-use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text, text_input};
+use rune::{
+    Color, Cursor, El, Key, KeyEvent, ScrollSpec, Transition, Tx, col, el, row, text, text_input,
+};
 
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, TestWidth, TextAlign};
 use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
@@ -56,7 +58,8 @@ fn contains_word(haystack: &str, token: &str) -> bool {
         if before_ok && after_ok {
             return true;
         }
-        start = idx + 1;
+        let step = haystack[idx..].chars().next().map_or(1, char::len_utf8);
+        start = idx + step;
     }
     false
 }
@@ -434,11 +437,17 @@ pub fn palette_view(s: &AppState) -> El {
                     true
                 }
                 Key::Down if count > 0 => {
-                    s.palette_selected = (s.palette_selected + 1) % count;
+                    let cur = s.palette_selected.min(count - 1);
+                    s.palette_selected = (cur + 1) % count;
+                    let id = s.commands[matches[s.palette_selected]].id;
+                    tx.scroll_into_view(format!("cmd-{id}"));
                     true
                 }
                 Key::Up if count > 0 => {
-                    s.palette_selected = (s.palette_selected + count - 1) % count;
+                    let cur = s.palette_selected.min(count - 1);
+                    s.palette_selected = (cur + count - 1) % count;
+                    let id = s.commands[matches[s.palette_selected]].id;
+                    tx.scroll_into_view(format!("cmd-{id}"));
                     true
                 }
                 Key::Enter if count > 0 => {
@@ -549,6 +558,8 @@ pub fn palette_view(s: &AppState) -> El {
     el().key("palette-backdrop")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(Color::BLACK.alpha(0.52))
+        .transition(Transition::none())
+        .instant_changes()
         .child(
             col()
                 .w_full()
