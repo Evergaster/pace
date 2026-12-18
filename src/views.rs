@@ -1,7 +1,7 @@
 use rune::tok::TextStyle;
 use rune::{
-    Color, Curve, Cursor, Easing, El, Family, ScrollSpec, Span, Spring, Transition, Tx, col, el,
-    rich, row, spacer, text,
+    Anim, Color, Curve, Cursor, Easing, El, Family, MotionIntent, ScrollSpec, Span, Spring,
+    Transition, Tx, col, el, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -21,8 +21,8 @@ use crate::{AppState, Page};
 const MONO_FAMILY: Family = Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
 const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
 const EASE_EXIT: Easing = Easing::cubic(0.4, 0.0, 1.0, 1.0);
-const CARET_SPRING: Spring = Spring::new(0.10, 0.0);
-const SCROLL_SPRING: Spring = Spring::new(0.18, 0.0);
+const CARET_SPRING: Spring = Spring::new(0.075, 0.0);
+const SCROLL_SPRING: Spring = Spring::new(0.16, 0.0);
 
 fn results_enter(delay: f32) -> impl FnOnce(El) -> El {
     move |e: El| {
@@ -151,6 +151,19 @@ impl LayoutCache {
             TextAlign::Center if diff > 0.0 => (effective_margin + diff / 2.0).floor(),
             TextAlign::Right if diff > 0.0 => (effective_margin + diff).floor(),
             _ => effective_margin,
+        }
+    }
+
+    pub fn justify_space_add(&self, line: &CanvasLine, line_idx: usize, align: TextAlign) -> f32 {
+        if align != TextAlign::Justify || line_idx + 1 >= self.lines.len() {
+            return 0.0;
+        }
+        let num_spaces = line.end_word.saturating_sub(line.start_word);
+        let extra = self.max_line_w - line.width;
+        if num_spaces > 0 && extra > 0.0 {
+            extra / num_spaces as f32
+        } else {
+            0.0
         }
     }
 }
@@ -481,7 +494,7 @@ fn typing_canvas(
     };
 
     let first_visible = active_line.saturating_sub(2);
-    let last_visible = (first_visible + 4).min(cache.lines.len().saturating_sub(1));
+    let last_visible = (active_line + 2).min(cache.lines.len().saturating_sub(1));
 
     let mono_style = TextStyle::new(fs, 400.0).family(MONO_FAMILY).lh(line_h);
 
@@ -493,138 +506,243 @@ fn typing_canvas(
         .w(arena_w)
         .h((cache.lines.len().max(1) as f32) * line_pitch);
 
-    let mut block_char: Option<(char, f32, f32)> = None;
+    let mut line_els: Vec<El> = Vec::with_capacity(last_visible.saturating_sub(first_visible) + 1);
+    let mut block_char: Option<(char, f32, f32, usize)> = None;
 
     if !cache.lines.is_empty() {
         for l_idx in first_visible..=last_visible {
             let line = &cache.lines[l_idx];
             let lx = cache.line_x(line, s.config.text_align, effective_margin);
             let ly = l_idx as f32 * line_pitch;
+            let space_add = cache.justify_space_add(line, l_idx, s.config.text_align);
 
-            let mut content = String::with_capacity(128);
-            let mut spans = Vec::with_capacity(24);
-            let mut char_offset = 0usize;
+            if space_add > 0.0 {
+                let mut char_offset = 0usize;
+                for w_idx in line.start_word..=line.end_word {
+                    let w = &s.engine.words[w_idx];
+                    let extra_x = (w_idx - line.start_word) as f32 * space_add;
+                    let wx = lx + char_offset as f32 * char_w + extra_x;
+                    let mut content = String::with_capacity(w.text.len() + w.typed.len());
+                    let mut spans = Vec::with_capacity(w.text_char_count() + 2);
 
-            for w_idx in line.start_word..=line.end_word {
-                let w = &s.engine.words[w_idx];
-                let w_start = content.len();
-
-                if w_idx < cur_idx {
-                    if w.is_perfect() {
-                        content.push_str(w.text.as_ref());
-                        spans.push(Span::new(w_start, content.len()).color(theme.text));
-                    } else {
+                    if w_idx < cur_idx {
+                        if w.is_perfect() {
+                            content.push_str(w.text.as_ref());
+                            spans.push(Span::new(0, content.len()).color(theme.text));
+                        } else {
+                            let mut typed_chars = w.typed.chars();
+                            for tc in w.text.chars() {
+                                let cs = content.len();
+                                content.push(tc);
+                                let col = if typed_chars.next() == Some(tc) {
+                                    theme.text
+                                } else {
+                                    theme.error
+                                };
+                                spans.push(Span::new(cs, content.len()).color(col).underline(theme.error));
+                            }
+                            if w.has_overflow() {
+                                let os = content.len();
+                                content.push_str(w.overflow_str());
+                                spans.push(Span::new(os, content.len()).color(theme.overflow).underline(theme.error));
+                            }
+                        }
+                    } else if w_idx == cur_idx {
+                        let typed_len = w.typed_char_count();
                         let mut typed_chars = w.typed.chars();
-                        for tc in w.text.chars() {
+                        for (ci, tc) in w.text.chars().enumerate() {
                             let cs = content.len();
                             content.push(tc);
-                            let ce = content.len();
-                            let col = if typed_chars.next() == Some(tc) {
-                                theme.text
+                            if ci < typed_len {
+                                let col = if typed_chars.next() == Some(tc) {
+                                    theme.text
+                                } else {
+                                    theme.error
+                                };
+                                spans.push(Span::new(cs, content.len()).color(col));
                             } else {
-                                theme.error
-                            };
-                            spans.push(Span::new(cs, ce).color(col).underline(theme.error));
+                                if ci == typed_len && s.config.caret_style == CaretStyle::Block {
+                                    block_char = Some((tc, wx + ci as f32 * char_w, ly, typed_len));
+                                }
+                                spans.push(Span::new(cs, content.len()).color(theme.text_muted));
+                            }
                         }
                         if w.has_overflow() {
                             let os = content.len();
                             content.push_str(w.overflow_str());
-                            spans.push(Span::new(os, content.len()).color(theme.overflow).underline(theme.error));
+                            spans.push(Span::new(os, content.len()).color(theme.overflow));
                         }
+                        target_caret_x = wx + typed_len as f32 * char_w;
+                        target_caret_y = ly;
+                    } else {
+                        content.push_str(w.text.as_ref());
+                        spans.push(Span::new(0, content.len()).color(theme.text_muted));
                     }
-                    if w_idx < line.end_word {
-                        content.push(' ');
-                    }
-                } else if w_idx == cur_idx {
-                    let typed_len = w.typed_char_count();
-                    let mut typed_chars = w.typed.chars();
-                    for (ci, tc) in w.text.chars().enumerate() {
-                        let cs = content.len();
-                        content.push(tc);
-                        let ce = content.len();
-                        if ci < typed_len {
-                            let col = if typed_chars.next() == Some(tc) {
-                                theme.text
-                            } else {
-                                theme.error
-                            };
-                            spans.push(Span::new(cs, ce).color(col));
+
+                    line_els.push(
+                        el().key(format!("canvas-word-{l_idx}-{w_idx}"))
+                            .absolute(wx, ly)
+                            .transition(Transition::none())
+                            .frame_motion(Anim::INSTANT)
+                            .child(rich(content, spans).font(mono_style).nowrap()),
+                    );
+                    char_offset += if w_idx <= cur_idx {
+                        w.text_char_count().max(w.typed_char_count()) + 1
+                    } else {
+                        w.text_char_count() + 1
+                    };
+                }
+            } else {
+                let mut content = String::with_capacity(128);
+                let mut spans = Vec::with_capacity(24);
+                let mut char_offset = 0usize;
+
+                for w_idx in line.start_word..=line.end_word {
+                    let w = &s.engine.words[w_idx];
+                    let w_start = content.len();
+
+                    if w_idx < cur_idx {
+                        if w.is_perfect() {
+                            content.push_str(w.text.as_ref());
+                            spans.push(Span::new(w_start, content.len()).color(theme.text));
                         } else {
-                            if ci == typed_len && s.config.caret_style == CaretStyle::Block {
-                                block_char = Some((tc, lx + (char_offset + ci) as f32 * char_w, ly));
+                            let mut typed_chars = w.typed.chars();
+                            for tc in w.text.chars() {
+                                let cs = content.len();
+                                content.push(tc);
+                                let ce = content.len();
+                                let col = if typed_chars.next() == Some(tc) {
+                                    theme.text
+                                } else {
+                                    theme.error
+                                };
+                                spans.push(Span::new(cs, ce).color(col).underline(theme.error));
                             }
-                            spans.push(Span::new(cs, ce).color(theme.text_muted));
+                            if w.has_overflow() {
+                                let os = content.len();
+                                content.push_str(w.overflow_str());
+                                spans.push(Span::new(os, content.len()).color(theme.overflow).underline(theme.error));
+                            }
+                        }
+                        if w_idx < line.end_word {
+                            content.push(' ');
+                        }
+                    } else if w_idx == cur_idx {
+                        let typed_len = w.typed_char_count();
+                        let mut typed_chars = w.typed.chars();
+                        for (ci, tc) in w.text.chars().enumerate() {
+                            let cs = content.len();
+                            content.push(tc);
+                            let ce = content.len();
+                            if ci < typed_len {
+                                let col = if typed_chars.next() == Some(tc) {
+                                    theme.text
+                                } else {
+                                    theme.error
+                                };
+                                spans.push(Span::new(cs, ce).color(col));
+                            } else {
+                                if ci == typed_len && s.config.caret_style == CaretStyle::Block {
+                                    block_char = Some((tc, lx + (char_offset + ci) as f32 * char_w, ly, typed_len));
+                                }
+                                spans.push(Span::new(cs, ce).color(theme.text_muted));
+                            }
+                        }
+                        if w.has_overflow() {
+                            let os = content.len();
+                            content.push_str(w.overflow_str());
+                            spans.push(Span::new(os, content.len()).color(theme.overflow));
+                        }
+                        target_caret_x = lx + (char_offset + typed_len) as f32 * char_w;
+                        target_caret_y = ly;
+                        if w_idx < line.end_word {
+                            content.push(' ');
+                        }
+                    } else {
+                        content.push_str(w.text.as_ref());
+                        spans.push(Span::new(w_start, content.len()).color(theme.text_muted));
+                        if w_idx < line.end_word {
+                            content.push(' ');
                         }
                     }
-                    if w.has_overflow() {
-                        let os = content.len();
-                        content.push_str(w.overflow_str());
-                        spans.push(Span::new(os, content.len()).color(theme.overflow));
-                    }
-                    target_caret_x = lx + (char_offset + typed_len) as f32 * char_w;
-                    target_caret_y = ly;
-                    if w_idx < line.end_word {
-                        content.push(' ');
-                    }
-                } else {
-                    content.push_str(w.text.as_ref());
-                    spans.push(Span::new(w_start, content.len()).color(theme.text_muted));
-                    if w_idx < line.end_word {
-                        content.push(' ');
+
+                    if w_idx < cur_idx {
+                        char_offset += w.text_char_count().max(w.typed_char_count()) + 1;
                     }
                 }
 
-                if w_idx < cur_idx {
-                    char_offset += w.text_char_count().max(w.typed_char_count()) + 1;
-                }
+                line_els.push(
+                    el().key(format!("canvas-line-{l_idx}"))
+                        .absolute(lx, ly)
+                        .transition(Transition::none())
+                        .frame_motion(Anim::INSTANT)
+                        .child(rich(content, spans).font(mono_style).nowrap()),
+                );
             }
-
-            let line_el = el()
-                .key(format!("canvas-line-{l_idx}"))
-                .absolute(lx, ly)
-                .child(rich(content, spans).font(mono_style));
-            line_stack = line_stack.child(line_el);
         }
     }
 
     let show_caret = s.caret_visible
         && !matches!(s.engine.state, EngineState::Completed | EngineState::Failed);
 
+    // Paint caret behind text lines so a gliding block caret never blots out typed characters.
     if show_caret {
-        let (cx, cy, cw, ch) = match s.config.caret_style {
-            CaretStyle::Line => (target_caret_x, target_caret_y + 2.0, 3.0, line_h - 4.0),
-            CaretStyle::Block => (target_caret_x, target_caret_y + 2.0, char_w, line_h - 4.0),
-            CaretStyle::Underline => (target_caret_x, target_caret_y + line_h - 5.0, char_w, 3.0),
+        let (cx, cy, cw, ch, cr) = match s.config.caret_style {
+            CaretStyle::Line => (target_caret_x, target_caret_y + 2.0, 3.0, line_h - 4.0, 1.5),
+            CaretStyle::Block => (target_caret_x, target_caret_y + 2.0, char_w, line_h - 4.0, 3.0),
+            CaretStyle::Underline => (target_caret_x, target_caret_y + line_h - 5.0, char_w, 3.0, 1.5),
         };
-        // Key caret by active line so wrapping mounts cleanly at the next line instead of gliding diagonally.
-        let mut caret = el()
+        let caret_anim: Anim = if s.config.smooth_caret && s.engine.state == EngineState::Running {
+            CARET_SPRING.into()
+        } else {
+            Anim::INSTANT
+        };
+        let caret = el()
             .key(format!("typing-caret-{active_line}"))
+            .motion_intent(MotionIntent::TYPING)
             .size(cw, ch)
-            .radius(3.0)
+            .radius(cr)
             .fill(theme.accent)
-            .absolute(cx, cy);
-        if s.config.smooth_caret && s.engine.state == EngineState::Running {
-            caret = caret.motion(CARET_SPRING);
-        }
+            .absolute(cx, cy)
+            .transition(Transition::none())
+            .frame_motion(caret_anim);
         line_stack = line_stack.child(caret);
-
-        if let Some((ch_glyph, bx, by)) = block_char {
-            line_stack = line_stack.child(
-                el().key(format!("caret-glyph-{active_line}"))
-                    .absolute(bx, by)
-                    .child(
-                        text(ch_glyph.to_string())
-                            .font(mono_style)
-                            .color(theme.bg),
-                    ),
-            );
-        }
     }
 
-    let mut scrolled = line_stack.absolute(0.0, -scroll_y);
-    if s.engine.state == EngineState::Running {
-        scrolled = scrolled.motion(SCROLL_SPRING);
+    for line_el in line_els {
+        line_stack = line_stack.child(line_el);
     }
+
+    // Key the inverted block glyph per character position so it snaps cleanly and never rolls inside the gliding caret.
+    if show_caret
+        && let Some((ch_glyph, bx, by, typed_len)) = block_char
+    {
+        line_stack = line_stack.child(
+            el().key(format!("caret-glyph-{active_line}-{cur_idx}-{typed_len}"))
+                .motion_intent(MotionIntent::TYPING)
+                .absolute(bx, by)
+                .transition(Transition::none())
+                .frame_motion(Anim::INSTANT)
+                .child(
+                    text(ch_glyph.to_string())
+                        .font(mono_style)
+                        .color(theme.bg)
+                        .nowrap(),
+                ),
+        );
+    }
+
+    // Use non-inherited offset_motion so child lines, glyphs, and caret never inherit scroll timing.
+    let scroll_anim: Anim = if s.engine.state == EngineState::Running {
+        SCROLL_SPRING.into()
+    } else {
+        Anim::INSTANT
+    };
+    let scrolled = line_stack
+        .absolute(0.0, 0.0)
+        .offset(0.0, -scroll_y)
+        .offset_motion(scroll_anim)
+        .frame_motion(Anim::INSTANT);
 
     el().key("typing-canvas")
         .w(arena_w)
