@@ -138,3 +138,98 @@ pub fn icon_settings(size: f32, color: Color) -> El {
         .view_box(24.0, 24.0);
     el().size(size, size).shape(shape)
 }
+
+pub fn icon_arrow_left(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .stroke_svg("M19 12H5m6 6-6-6 6-6", 1.9, LineCap::Round, color)
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
+
+pub fn icon_chevron_down(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .stroke_svg("m6 9 6 6 6-6", 2.0, LineCap::Round, color)
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
+
+pub fn icon_check(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .stroke_svg("m5 12.5 4.5 4.5L19 7.5", 2.4, LineCap::Round, color)
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
+
+pub fn icon_sliders(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .line([4.0, 7.0], [11.0, 7.0], 1.75, LineCap::Round, color)
+        .line([15.0, 7.0], [20.0, 7.0], 1.75, LineCap::Round, color)
+        .line([4.0, 17.0], [7.0, 17.0], 1.75, LineCap::Round, color)
+        .line([11.0, 17.0], [20.0, 17.0], 1.75, LineCap::Round, color)
+        .stroke_svg("M13 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", 1.75, LineCap::Round, color)
+        .stroke_svg("M9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z", 1.75, LineCap::Round, color)
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
+
+pub fn icon_palette(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .stroke_svg(
+            "M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2v-.5c0-.5.2-1 .6-1.3.4-.4.9-.5 1.4-.5h1.5a4.5 4.5 0 0 0 4.5-4.5C22 7 17.5 3 12 3Z",
+            1.75,
+            LineCap::Round,
+            color,
+        )
+        .fill_svg("M8.5 10.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5Z", color)
+        .fill_svg("M13 8.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5Z", color)
+        .fill_svg("M7.5 15a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5Z", color)
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
+
+pub fn icon_keyboard(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .stroke_svg(
+            "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z",
+            1.75,
+            LineCap::Round,
+            color,
+        )
+        .fill_svg("M6.5 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z", color)
+        .fill_svg("M10 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z", color)
+        .fill_svg("M14 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z", color)
+        .fill_svg("M17.5 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z", color)
+        .line([7.5, 14.5], [16.5, 14.5], 1.75, LineCap::Round, color)
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
+
+pub fn icon_volume(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .stroke_svg("M11 5 6 9H3v6h3l5 4V5Z", 1.75, LineCap::Round, color)
+        .stroke_svg("M15.5 8.5a5 5 0 0 1 0 7", 1.75, LineCap::Round, color)
+        .stroke_svg("M18.5 5.5a9 9 0 0 1 0 13", 1.75, LineCap::Round, color)
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
+
+pub fn icon_command(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .stroke_svg(
+            "M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3Z",
+            1.75,
+            LineCap::Round,
+            color,
+        )
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
+
+pub fn icon_info(size: f32, color: Color) -> El {
+    let shape = Shape::new()
+        .stroke_svg("M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z", 1.75, LineCap::Round, color)
+        .line([12.0, 16.0], [12.0, 12.0], 1.75, LineCap::Round, color)
+        .fill_svg("M12 7.25a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Z", color)
+        .view_box(24.0, 24.0);
+    el().size(size, size).shape(shape)
+}
