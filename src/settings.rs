@@ -18,47 +18,43 @@ fn nav_tactile(e: El) -> El {
     )
 }
 
-fn section_card(title: &str, subtitle: &str, theme: &Theme, rows: Vec<El>) -> El {
-    let mut card = col()
+fn section_block(title: &str, hint: Option<&str>, theme: &Theme, rows: Vec<El>) -> El {
+    let mut header = row()
         .w_full()
-        .px(20.0)
-        .py(18.0)
-        .gap(0.0)
-        .radius(12.0)
-        .fill(theme.card_bg)
-        .border(1.0, theme.border)
+        .pb(8.0)
+        .items_center()
+        .justify_between()
+        .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
         .child(
-            col()
-                .pb(14.0)
-                .gap(2.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
-                .child(
-                    text(title.to_owned())
-                        .font(TextStyle::new(16.0, 700.0))
-                        .color(theme.text),
-                )
-                .child(
-                    text(subtitle.to_owned())
-                        .font(TextStyle::new(12.5, 400.0))
-                        .color(theme.text_subtle),
-                ),
+            text(title.to_owned())
+                .font(TextStyle::new(13.0, 600.0).family(MONO_FAMILY))
+                .color(theme.accent),
         );
 
+    if let Some(h) = hint {
+        header = header.child(
+            text(h.to_owned())
+                .font(TextStyle::new(11.0, 400.0).family(MONO_FAMILY))
+                .color(theme.text_subtle.alpha(0.7)),
+        );
+    }
+
+    let mut block = col().w_full().gap(0.0).child(header);
     let count = rows.len();
     for (idx, r) in rows.into_iter().enumerate() {
-        let mut wrap = el().w_full().py(12.0);
+        let mut wrap = el().w_full().py(10.0);
         if idx + 1 < count {
-            wrap = wrap.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.04));
+            wrap = wrap.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.035));
         }
-        card = card.child(wrap.child(r));
+        block = block.child(wrap.child(r));
     }
-    card
+    block
 }
 
 fn setting_row(label: &str, desc: &str, control: El, theme: &Theme) -> El {
     row()
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .items_center()
         .justify_between()
         .child(
@@ -68,33 +64,27 @@ fn setting_row(label: &str, desc: &str, control: El, theme: &Theme) -> El {
                 .gap(2.0)
                 .child(
                     text(label.to_owned())
-                        .font(TextStyle::new(14.0, 600.0))
+                        .font(TextStyle::new(13.5, 600.0).family(MONO_FAMILY))
                         .color(theme.text),
                 )
                 .child(
                     text(desc.to_owned())
-                        .font(TextStyle::new(12.0, 400.0))
-                        .color(theme.text_subtle),
+                        .font(TextStyle::new(11.5, 400.0))
+                        .color(theme.text_subtle.alpha(0.85)),
                 ),
         )
         .child(control)
 }
 
-fn seg_capsule(children: Vec<El>) -> El {
-    // Concentric radii: outer 8px, inner pill 5px, padding 3px.
-    let mut cap = row()
-        .padding(3.0)
-        .gap(2.0)
-        .radius(8.0)
-        .fill(Color::BLACK.alpha(0.28))
-        .border(1.0, Color::WHITE.alpha(0.08));
+fn pill_group(children: Vec<El>) -> El {
+    let mut g = row().gap(5.0).items_center();
     for c in children {
-        cap = cap.child(c);
+        g = g.child(c);
     }
-    cap
+    g
 }
 
-fn seg_pill(
+fn pill(
     key: String,
     label: &str,
     active: bool,
@@ -102,42 +92,39 @@ fn seg_pill(
     theme: &Theme,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    let style = if tnum {
-        TextStyle::new(12.5, if active { 700.0 } else { 500.0 }).features("'tnum' 1")
-    } else {
-        TextStyle::new(12.5, if active { 700.0 } else { 500.0 })
-    };
+    let base = TextStyle::new(12.0, if active { 700.0 } else { 500.0 }).family(MONO_FAMILY);
+    let style = if tnum { base.features("'tnum' 1") } else { base };
     let bg = if active {
-        theme.accent.alpha(0.16)
+        theme.accent
     } else {
-        Color::TRANSPARENT
+        theme.surface.alpha(0.58)
     };
     let fg = if active {
-        theme.accent
+        theme.accent_fg
     } else {
         theme.text_subtle
     };
     row()
         .key(key)
         .h(28.0)
-        .px(10.0)
-        .radius(5.0)
+        .px(11.0)
+        .radius(6.0)
         .items_center()
         .justify_center()
         .fill(bg)
         .hover(if active {
-            theme.accent.alpha(0.20)
+            theme.accent
         } else {
-            Color::WHITE.alpha(0.05)
+            theme.sub_surface
         })
         .cursor(Cursor::Pointer)
         .child(text(label.to_owned()).font(style).color(fg).nowrap())
         .on_press(on_press)
 }
 
-fn live_preview_box(s: &AppState, theme: &Theme) -> El {
+fn live_preview_strip(s: &AppState, theme: &Theme) -> El {
     let fs = s.config.effective_font_size() as f32;
-    let preview_fs = (fs * 0.72).clamp(18.0, 34.0);
+    let preview_fs = (fs * 0.68).clamp(17.0, 30.0);
     let line_h = (preview_fs * 1.32).round();
     let char_w = preview_fs * 0.60;
     let style = TextStyle::new(preview_fs, 400.0).family(MONO_FAMILY).lh(line_h);
@@ -177,8 +164,8 @@ fn live_preview_box(s: &AppState, theme: &Theme) -> El {
 
     let mut stage = row()
         .w_full()
-        .px(18.0)
-        .py(18.0)
+        .px(20.0)
+        .py(16.0)
         .radius(8.0)
         .fill(theme.bg)
         .border(1.0, Color::WHITE.alpha(0.06))
@@ -199,205 +186,218 @@ fn live_preview_box(s: &AppState, theme: &Theme) -> El {
                 .justify_between()
                 .items_center()
                 .child(
-                    text("live preview")
-                        .font(TextStyle::new(11.5, 600.0))
-                        .color(theme.text_subtle),
+                    text("preview")
+                        .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY))
+                        .color(theme.text_subtle.alpha(0.75)),
                 )
                 .child(
                     text(format!(
-                        "{} · {}px · {} · {}",
-                        theme.name,
+                        "{} · {}px · {} · {} · {}",
+                        theme.name.to_lowercase(),
                         s.config.effective_font_size(),
                         s.config.text_align.as_str(),
+                        s.config.test_width.as_str(),
                         s.config.caret_style.as_str(),
                     ))
-                    .font(TextStyle::new(11.5, 500.0).features("'tnum' 1"))
-                    .color(theme.text_subtle),
+                    .font(TextStyle::new(11.0, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
+                    .color(theme.text_subtle.alpha(0.75)),
                 ),
         )
         .child(stage.child(sample))
 }
 
-fn theme_grid(s: &AppState, content_w: f32, theme: &Theme) -> El {
-    let cols = if content_w >= 800.0 { 4 } else { 3 };
-    let mut grid = col().w_full().gap(10.0);
+fn theme_section(s: &AppState, content_w: f32, theme: &Theme) -> El {
+    let gap = 8.0_f32;
+    let cols = if content_w >= 760.0 { 5 } else { 3 };
+    let chip_w = (content_w - (cols - 1) as f32 * gap) / cols as f32;
 
+    let mut grid = col().w_full().gap(gap);
     for chunk in themes().chunks(cols) {
-        let mut r = row().w_full().gap(10.0);
+        let mut r = row().w_full().gap(gap).items_center();
         for item in chunk {
             let active = s.config.theme_id == item.id;
             let tid = item.id;
             let dots = row()
-                .gap(4.0)
+                .gap(3.5)
                 .items_center()
-                .child(
-                    el().size(10.0, 10.0)
-                        .radius(5.0)
-                        .fill(item.bg)
-                        .border(1.0, Color::WHITE.alpha(0.18)),
-                )
-                .child(el().size(10.0, 10.0).radius(5.0).fill(item.text))
-                .child(el().size(10.0, 10.0).radius(5.0).fill(item.accent));
+                .child(el().size(8.0, 8.0).radius(4.0).fill(item.text_muted))
+                .child(el().size(8.0, 8.0).radius(4.0).fill(item.accent))
+                .child(el().size(8.0, 8.0).radius(4.0).fill(item.text));
 
-            let card = col()
+            let chip = row()
                 .key(format!("set-theme-{tid}"))
-                .grow(1.0)
-                .min_w(0.0)
-                .px(12.0)
-                .py(10.0)
-                .gap(6.0)
-                .radius(8.0)
-                .fill(if active {
-                    theme.accent.alpha(0.10)
-                } else {
-                    Color::BLACK.alpha(0.20)
-                })
+                .w(chip_w)
+                .h(38.0)
+                .px(11.0)
+                .gap(8.0)
+                .radius(7.0)
+                .items_center()
+                .justify_between()
+                .fill(item.bg)
                 .border(
-                    1.0,
+                    if active { 1.5 } else { 1.0 },
                     if active {
-                        theme.accent.alpha(0.75)
+                        item.accent
                     } else {
-                        Color::WHITE.alpha(0.06)
+                        Color::WHITE.alpha(0.08)
                     },
                 )
-                .hover(if active {
-                    theme.accent.alpha(0.14)
-                } else {
-                    Color::WHITE.alpha(0.05)
-                })
                 .cursor(Cursor::Pointer)
                 .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .items_center()
-                        .child(dots)
-                        .child(
-                            text(if active { "✓" } else { "" })
-                                .font(TextStyle::new(11.5, 700.0))
-                                .color(theme.accent),
-                        ),
-                )
-                .child(
-                    text(item.name.to_owned())
-                        .font(TextStyle::new(12.5, if active { 700.0 } else { 500.0 }))
-                        .color(if active { theme.accent } else { theme.text })
+                    text(item.name.to_lowercase())
+                        .font(TextStyle::new(11.5, if active { 700.0 } else { 500.0 }).family(MONO_FAMILY))
+                        .color(if active { item.accent } else { item.swatch_fg })
                         .truncate(),
                 )
+                .child(dots)
                 .on_press(move |s: &mut AppState, _tx: &mut Tx| s.set_theme(tid));
 
-            r = r.child(card);
+            r = r.child(chip);
         }
-        // Keep incomplete final row aligned to grid columns.
-        for _ in chunk.len()..cols {
-            r = r.child(el().grow(1.0).min_w(0.0));
+
+        // Fill remaining columns with a symmetrical cycle-theme action button (no lonely orphan).
+        let rem = cols - chunk.len();
+        if rem > 0 {
+            let filler_w = rem as f32 * chip_w + (rem - 1) as f32 * gap;
+            r = r.child(
+                nav_tactile(
+                    row()
+                        .key("set-theme-cycle")
+                        .w(filler_w)
+                        .h(38.0)
+                        .px(12.0)
+                        .radius(7.0)
+                        .items_center()
+                        .justify_center()
+                        .fill(theme.surface.alpha(0.32))
+                        .border(1.0, Color::WHITE.alpha(0.06))
+                        .hover(theme.surface.alpha(0.65))
+                        .cursor(Cursor::Pointer)
+                        .child(
+                            text("next theme  (shift+tab) →")
+                                .font(TextStyle::new(11.5, 500.0).family(MONO_FAMILY))
+                                .color(theme.text_subtle)
+                                .nowrap(),
+                        ),
+                )
+                .on_press(|s: &mut AppState, _tx: &mut Tx| {
+                    let next = crate::theme::next_theme_id(&s.config.theme_id);
+                    s.set_theme(next);
+                }),
+            );
         }
         grid = grid.child(r);
     }
 
     col()
         .w_full()
-        .px(20.0)
-        .py(18.0)
-        .gap(14.0)
-        .radius(12.0)
-        .fill(theme.card_bg)
-        .border(1.0, theme.border)
+        .gap(12.0)
         .child(
-            col()
-                .gap(2.0)
+            row()
+                .w_full()
+                .pb(8.0)
+                .items_center()
+                .justify_between()
+                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
                 .child(
-                    text("Theme")
-                        .font(TextStyle::new(16.0, 700.0))
-                        .color(theme.text),
+                    text("theme")
+                        .font(TextStyle::new(13.0, 600.0).family(MONO_FAMILY))
+                        .color(theme.accent),
                 )
                 .child(
-                    text("Switch instantly across all 13 themes — or press shift+tab anytime")
-                        .font(TextStyle::new(12.5, 400.0))
-                        .color(theme.text_subtle),
+                    text(format!("{} · shift+tab to cycle", theme.name.to_lowercase()))
+                        .font(TextStyle::new(11.0, 400.0).family(MONO_FAMILY))
+                        .color(theme.text_subtle.alpha(0.75)),
                 ),
         )
         .child(grid)
 }
 
-fn shortcut_row(keys: &str, desc: &str, theme: &Theme) -> El {
+fn shortcut_pair(keys: &str, desc: &str, theme: &Theme) -> El {
     row()
-        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .py(7.0)
+        .gap(12.0)
         .items_center()
         .justify_between()
-        .gap(12.0)
         .child(
             text(desc.to_owned())
-                .font(TextStyle::new(13.0, 400.0))
-                .color(theme.text),
+                .font(TextStyle::new(12.0, 400.0))
+                .color(theme.text_subtle)
+                .truncate(),
         )
         .child(
-            el().px(8.0)
-                .py(3.0)
-                .radius(5.0)
-                .fill(theme.surface)
-                .border(1.0, theme.border)
+            el().px(7.0)
+                .py(2.5)
+                .radius(4.0)
+                .fill(theme.surface.alpha(0.65))
                 .child(
                     text(keys.to_owned())
-                        .font(TextStyle::new(11.5, 600.0).family(MONO_FAMILY))
-                        .color(theme.text_subtle),
+                        .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY))
+                        .color(theme.text)
+                        .nowrap(),
                 ),
         )
 }
 
 pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
-    let content_w = (win_w - 64.0).clamp(620.0, 880.0);
+    let content_w = (win_w - 64.0).clamp(580.0, 920.0);
 
     let nav_bar = row()
         .key("settings-nav")
         .w(content_w)
-        .pb(14.0)
+        .pb(12.0)
         .items_center()
         .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.08))
+        .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
         .child(
             nav_tactile(
                 row()
                     .key("settings-back")
-                    .px(14.0)
+                    .px(10.0)
                     .py(6.0)
                     .radius(6.0)
                     .cursor(Cursor::Pointer)
-                    .hover(theme.surface)
+                    .hover(Color::WHITE.alpha(0.05))
                     .child(
-                        text("← Back (esc)")
-                            .font(TextStyle::new(14.0, 500.0))
+                        text("← back (esc)")
+                            .font(TextStyle::new(12.5, 500.0).family(MONO_FAMILY))
                             .color(theme.text_subtle),
                     ),
             )
             .on_press(|s: &mut AppState, tx: &mut Tx| s.close_settings(tx)),
         )
         .child(
-            text("Settings")
-                .font(TextStyle::new(24.0, 800.0))
+            text("settings")
+                .font(TextStyle::new(16.0, 700.0).family(MONO_FAMILY))
                 .color(theme.text),
         )
         .child(
             nav_tactile(
                 row()
                     .key("settings-reset")
-                    .px(14.0)
+                    .px(10.0)
                     .py(6.0)
                     .radius(6.0)
                     .fill(if s.reset_confirming {
-                        theme.error.alpha(0.2)
+                        theme.error.alpha(0.18)
                     } else {
-                        theme.surface
+                        Color::TRANSPARENT
                     })
-                    .hover(theme.sub_surface)
+                    .hover(if s.reset_confirming {
+                        theme.error.alpha(0.24)
+                    } else {
+                        Color::WHITE.alpha(0.05)
+                    })
                     .cursor(Cursor::Pointer)
                     .child(
                         text(if s.reset_confirming {
-                            "Confirm Reset?"
+                            "confirm reset?"
                         } else {
-                            "Reset Defaults"
+                            "reset defaults"
                         })
-                        .font(TextStyle::new(12.0, 600.0))
+                        .font(TextStyle::new(12.0, 500.0).family(MONO_FAMILY))
                         .color(if s.reset_confirming {
                             theme.error
                         } else {
@@ -408,8 +408,8 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .on_press(|s: &mut AppState, tx: &mut Tx| s.click_reset_settings(tx)),
         );
 
-    let mode_ctrl = seg_capsule(vec![
-        seg_pill(
+    let mode_ctrl = pill_group(vec![
+        pill(
             "set-mode-words".into(),
             "words",
             s.config.mode == TestMode::Words,
@@ -417,7 +417,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             theme,
             |s, tx| s.set_mode(TestMode::Words, tx),
         ),
-        seg_pill(
+        pill(
             "set-mode-time".into(),
             "time",
             s.config.mode == TestMode::Time,
@@ -428,11 +428,11 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     ]);
 
     let limit_ctrl = if s.config.mode == TestMode::Words {
-        seg_capsule(
+        pill_group(
             WORD_LIMITS
                 .iter()
                 .map(|&l| {
-                    seg_pill(
+                    pill(
                         format!("set-limit-w-{l}"),
                         &l.to_string(),
                         s.config.word_limit == l,
@@ -444,11 +444,11 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .collect(),
         )
     } else {
-        seg_capsule(
+        pill_group(
             TIME_LIMITS
                 .iter()
                 .map(|&l| {
-                    seg_pill(
+                    pill(
                         format!("set-limit-t-{l}"),
                         &format!("{l}s"),
                         s.config.time_limit == l,
@@ -461,12 +461,12 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         )
     };
 
-    let lang_ctrl = seg_capsule(
+    let lang_ctrl = pill_group(
         SUPPORTED_LANGUAGES
             .iter()
             .map(|&code| {
                 let short = code.replace("english_", "en ");
-                seg_pill(
+                pill(
                     format!("set-lang-{code}"),
                     &short,
                     s.config.language == code,
@@ -478,8 +478,8 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .collect(),
     );
 
-    let punc_ctrl = seg_capsule(vec![
-        seg_pill(
+    let punc_ctrl = pill_group(vec![
+        pill(
             "set-punc-off".into(),
             "off",
             !s.config.punctuation,
@@ -491,7 +491,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 }
             },
         ),
-        seg_pill(
+        pill(
             "set-punc-on".into(),
             "on",
             s.config.punctuation,
@@ -505,8 +505,8 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ),
     ]);
 
-    let num_ctrl = seg_capsule(vec![
-        seg_pill(
+    let num_ctrl = pill_group(vec![
+        pill(
             "set-num-off".into(),
             "off",
             !s.config.numbers,
@@ -518,7 +518,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 }
             },
         ),
-        seg_pill(
+        pill(
             "set-num-on".into(),
             "on",
             s.config.numbers,
@@ -532,7 +532,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ),
     ]);
 
-    let min_acc_ctrl = seg_capsule(
+    let min_acc_ctrl = pill_group(
         [0u32, 90, 95, 98, 100]
             .iter()
             .map(|&acc| {
@@ -541,7 +541,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 } else {
                     format!("{acc}%")
                 };
-                seg_pill(
+                pill(
                     format!("set-min-acc-{acc}"),
                     &lbl,
                     s.config.min_accuracy == acc,
@@ -553,16 +553,14 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .collect(),
     );
 
-    let font_labels = ["1 · 26", "1.25 · 30", "1.5 · 36", "2 · 42", "2.5 · 52"];
     let cur_fs = s.config.effective_font_size();
-    let font_ctrl = seg_capsule(
+    let font_ctrl = pill_group(
         PRESET_FONT_SIZES
             .iter()
-            .zip(font_labels)
-            .map(|(&sz, lbl)| {
-                seg_pill(
+            .map(|&sz| {
+                pill(
                     format!("set-font-{sz}"),
-                    lbl,
+                    &sz.to_string(),
                     cur_fs == sz,
                     true,
                     theme,
@@ -572,7 +570,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .collect(),
     );
 
-    let align_ctrl = seg_capsule(
+    let align_ctrl = pill_group(
         [
             TextAlign::Left,
             TextAlign::Center,
@@ -581,7 +579,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ]
         .iter()
         .map(|&a| {
-            seg_pill(
+            pill(
                 format!("set-align-{}", a.as_str()),
                 a.as_str(),
                 s.config.text_align == a,
@@ -593,31 +591,27 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .collect(),
     );
 
-    let width_ctrl = seg_capsule(
-        [
-            (TestWidth::Normal, "normal · 960"),
-            (TestWidth::Wide, "wide · 1250"),
-            (TestWidth::Max, "max · 1600"),
-        ]
-        .iter()
-        .map(|&(w, lbl)| {
-            seg_pill(
-                format!("set-width-{}", w.as_str()),
-                lbl,
-                s.config.test_width == w,
-                true,
-                theme,
-                move |s, _tx| s.set_test_width(w),
-            )
-        })
-        .collect(),
+    let width_ctrl = pill_group(
+        [TestWidth::Normal, TestWidth::Wide, TestWidth::Max]
+            .iter()
+            .map(|&w| {
+                pill(
+                    format!("set-width-{}", w.as_str()),
+                    w.as_str(),
+                    s.config.test_width == w,
+                    false,
+                    theme,
+                    move |s, _tx| s.set_test_width(w),
+                )
+            })
+            .collect(),
     );
 
-    let caret_style_ctrl = seg_capsule(
+    let caret_style_ctrl = pill_group(
         [CaretStyle::Block, CaretStyle::Line, CaretStyle::Underline]
             .iter()
             .map(|&st| {
-                seg_pill(
+                pill(
                     format!("set-caret-{}", st.as_str()),
                     st.as_str(),
                     s.config.caret_style == st,
@@ -629,8 +623,8 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .collect(),
     );
 
-    let smooth_ctrl = seg_capsule(vec![
-        seg_pill(
+    let smooth_ctrl = pill_group(vec![
+        pill(
             "set-smooth-off".into(),
             "off",
             !s.config.smooth_caret,
@@ -638,7 +632,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             theme,
             |s, _tx| s.set_smooth_caret(false),
         ),
-        seg_pill(
+        pill(
             "set-smooth-on".into(),
             "on",
             s.config.smooth_caret,
@@ -648,7 +642,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ),
     ]);
 
-    let sound_ctrl = seg_capsule(
+    let sound_ctrl = pill_group(
         [
             ("nk_creams", "nk creams"),
             ("akko_lavenders", "akko lavenders"),
@@ -656,7 +650,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ]
         .iter()
         .map(|&(id, lbl)| {
-            seg_pill(
+            pill(
                 format!("set-sound-{id}"),
                 lbl,
                 s.sound.pack == id,
@@ -669,11 +663,11 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     );
 
     let cur_vol = (s.sound.volume * 100.0).round() as u32;
-    let vol_ctrl = seg_capsule(
+    let vol_ctrl = pill_group(
         [25u32, 50, 75, 100]
             .iter()
             .map(|&v| {
-                seg_pill(
+                pill(
                     format!("set-vol-{v}"),
                     &format!("{v}%"),
                     cur_vol == v,
@@ -685,78 +679,85 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .collect(),
     );
 
-    let appearance_card = section_card(
-        "Appearance",
-        "Typography, alignment, and line width for the typing arena",
+    let appearance_sec = section_block(
+        "appearance",
+        Some("ctrl+= / - / 0 scales font"),
         theme,
         vec![
-            live_preview_box(s, theme),
-            setting_row("Font size", "Scale typing text (ctrl+= / ctrl+- / ctrl+0)", font_ctrl, theme),
-            setting_row("Text align", "Horizontal alignment across lines", align_ctrl, theme),
-            setting_row("Test width", "Maximum width of the typing column", width_ctrl, theme),
+            setting_row("font size", "typing arena text size in px", font_ctrl, theme),
+            setting_row("text align", "horizontal alignment per line", align_ctrl, theme),
+            setting_row("test width", "normal 960px · wide 1250px · max 1600px", width_ctrl, theme),
         ],
     );
 
-    let typing_card = section_card(
-        "Typing & Mode",
-        "Default test rules, vocabulary, and modifiers",
+    let caret_sec = section_block(
+        "caret",
+        None,
         theme,
         vec![
-            setting_row("Default mode", "Count by words or countdown timer", mode_ctrl, theme),
-            setting_row("Length", "Target word count or duration in seconds", limit_ctrl, theme),
+            setting_row("caret style", "block, vertical line, or underline", caret_style_ctrl, theme),
+            setting_row("smooth caret", "glide smoothly between characters", smooth_ctrl, theme),
+        ],
+    );
+
+    let typing_sec = section_block(
+        "typing",
+        None,
+        theme,
+        vec![
+            setting_row("default mode", "count by words or countdown timer", mode_ctrl, theme),
+            setting_row("length", "target words or duration in seconds", limit_ctrl, theme),
             setting_row(
-                "Language",
-                &format!("Active list: {}", format_language_label(&s.config.language)),
+                "language",
+                &format!("active list: {}", format_language_label(&s.config.language).to_lowercase()),
                 lang_ctrl,
                 theme,
             ),
-            setting_row("Punctuation", "Capitalization, periods, commas, and quotes", punc_ctrl, theme),
-            setting_row("Numbers", "Intermix digits and numbers with words", num_ctrl, theme),
-            setting_row("Min accuracy", "Fail test immediately if accuracy drops below threshold", min_acc_ctrl, theme),
+            setting_row("punctuation", "capitalization, commas, periods, quotes", punc_ctrl, theme),
+            setting_row("numbers", "mix numeric tokens into the word stream", num_ctrl, theme),
+            setting_row("min accuracy", "fail test immediately below threshold", min_acc_ctrl, theme),
         ],
     );
 
-    let caret_card = section_card(
-        "Caret",
-        "Cursor shape and gliding behavior",
+    let sound_sec = section_block(
+        "sound",
+        Some("plays sample on change"),
         theme,
         vec![
-            setting_row("Caret style", "Block, vertical line, or underline cursor", caret_style_ctrl, theme),
-            setting_row("Smooth caret", "Glide horizontally between characters while typing", smooth_ctrl, theme),
+            setting_row("sound pack", "mechanical switch clicks per keystroke", sound_ctrl, theme),
+            setting_row("volume", "output gain for click audio", vol_ctrl, theme),
         ],
     );
 
-    let sound_card = section_card(
-        "Sound",
-        "Mechanical switch clicks played per keystroke",
-        theme,
-        vec![
-            setting_row("Sound pack", "Selecting a pack plays a sample click", sound_ctrl, theme),
-            setting_row("Volume", "Output gain for key click effects", vol_ctrl, theme),
-        ],
-    );
+    let shortcut_pairs = [
+        ("tab / ctrl+k", "command palette"),
+        ("shift+tab", "next theme"),
+        ("ctrl+,", "open / close settings"),
+        ("esc", "restart test / back"),
+        ("ctrl+backspace", "delete word"),
+        ("ctrl+= / - / 0", "scale / reset font"),
+        ("s / p / enter", "stats / practice / repeat"),
+    ];
+    let mut shortcut_rows = Vec::new();
+    for pair in shortcut_pairs.chunks(2) {
+        let mut r = row().w_full().gap(32.0);
+        r = r.child(shortcut_pair(pair[0].0, pair[0].1, theme));
+        if pair.len() > 1 {
+            r = r.child(shortcut_pair(pair[1].0, pair[1].1, theme));
+        } else {
+            r = r.child(el().grow(1.0).min_w(0.0));
+        }
+        shortcut_rows.push(r);
+    }
 
-    let shortcuts_card = section_card(
-        "Keyboard Shortcuts",
-        "Fast controls available everywhere in pace",
-        theme,
-        vec![
-            shortcut_row("tab / ctrl+k", "Open command palette", theme),
-            shortcut_row("shift+tab", "Cycle next theme", theme),
-            shortcut_row("ctrl+,", "Open or close settings", theme),
-            shortcut_row("esc", "Restart test / go back", theme),
-            shortcut_row("ctrl+backspace", "Delete current word", theme),
-            shortcut_row("ctrl+= / - / 0", "Increase, decrease, or reset font size", theme),
-            shortcut_row("s / p / enter", "Stats, practice errors, or repeat (on results)", theme),
-        ],
-    );
+    let shortcuts_sec = section_block("shortcuts", None, theme, shortcut_rows);
 
     let mut page = col()
         .key("settings-page")
         .w_full()
         .h_full()
         .items_center()
-        .pt(24.0)
+        .pt(20.0)
         .child(nav_bar);
 
     if let Some(msg) = &s.toast_msg {
@@ -765,7 +766,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .pt(8.0)
                 .child(
                     text(msg.clone())
-                        .font(TextStyle::new(12.5, 500.0))
+                        .font(TextStyle::new(12.0, 500.0).family(MONO_FAMILY))
                         .color(theme.accent),
                 ),
         );
@@ -775,13 +776,14 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .w(content_w)
         .py(18.0)
         .pb(48.0)
-        .gap(20.0)
-        .child(theme_grid(s, content_w, theme))
-        .child(appearance_card)
-        .child(caret_card)
-        .child(typing_card)
-        .child(sound_card)
-        .child(shortcuts_card)
+        .gap(26.0)
+        .child(live_preview_strip(s, theme))
+        .child(theme_section(s, content_w, theme))
+        .child(appearance_sec)
+        .child(caret_sec)
+        .child(typing_sec)
+        .child(sound_sec)
+        .child(shortcuts_sec)
         .child(
             row()
                 .w_full()
@@ -789,8 +791,8 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .justify_center()
                 .child(
                     text(format!("config: {}", s.config.path.display()))
-                        .font(TextStyle::new(11.5, 400.0).family(MONO_FAMILY))
-                        .color(theme.text_subtle.alpha(0.65)),
+                        .font(TextStyle::new(11.0, 400.0).family(MONO_FAMILY))
+                        .color(theme.text_subtle.alpha(0.55)),
                 ),
         );
 
