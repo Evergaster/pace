@@ -161,12 +161,13 @@ pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
     let win_w = window_size.0.max(640.0);
     let body = match s.page {
         Page::Typing | Page::Results => {
-            let content = if s.page == Page::Typing {
+            let is_typing = s.page == Page::Typing;
+            let content = if is_typing {
                 typing_page(s, win_w, t)
             } else {
                 results_page(s, win_w, t)
             };
-            let interactive = s.engine.state == EngineState::Idle || s.page == Page::Results;
+            let interactive = s.engine.state == EngineState::Idle || !is_typing;
             let mut shell = col()
                 .key("arena-shell")
                 .w_full()
@@ -177,11 +178,13 @@ pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
                 .pb(24.0)
                 .transition(Transition::none())
                 .child_exit(Transition::none())
-                .child_exit_motion(Anim::INSTANT)
-                .child(mode_bar_view(s, t))
-                .child(content.grow(1.0).min_h(0.0));
+                .child_exit_motion(Anim::INSTANT);
+            if is_typing {
+                shell = shell.child(mode_bar_view(s, t));
+            }
+            shell = shell.child(content.grow(1.0).min_h(0.0));
 
-            if win_w >= 820.0 {
+            if win_w >= 820.0 && is_typing {
                 let mut stats_btn = el()
                     .key("arena-stats-btn")
                     .size(36.0, 36.0)
