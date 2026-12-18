@@ -42,6 +42,7 @@ pub struct AppState {
     pub settings_origin: Page,
     pub settings_query: TextEdit,
     pub settings_category: &'static str,
+    pub settings_dropdown: Option<&'static str>,
     pub palette_open: bool,
     pub palette_query: TextEdit,
     pub palette_selected: usize,
@@ -97,7 +98,8 @@ impl AppState {
             stats_origin: Page::Typing,
             settings_origin: Page::Typing,
             settings_query: TextEdit::new(""),
-            settings_category: "all",
+            settings_category: "general",
+            settings_dropdown: None,
             palette_open: false,
             palette_query: TextEdit::new(""),
             palette_selected: 0,
@@ -316,10 +318,11 @@ impl AppState {
         self.reset_confirming = false;
         self.reset_reset_at = None;
         self.settings_query.clear();
-        self.settings_category = "all";
+        self.settings_category = "general";
+        self.settings_dropdown = None;
         self.page = Page::Settings;
         self.sync_timers(tx.clock(), tx);
-        tx.focus("settings-query", false);
+        tx.blur();
         tx.instant();
     }
 
@@ -327,6 +330,7 @@ impl AppState {
         self.reset_confirming = false;
         self.reset_reset_at = None;
         self.settings_query.clear();
+        self.settings_dropdown = None;
         match self.settings_origin {
             Page::Results => {
                 self.page = Page::Results;
@@ -354,14 +358,29 @@ impl AppState {
         tx.instant();
     }
 
-    pub fn set_settings_category(&mut self, cat: &'static str) {
+    pub fn set_settings_category(&mut self, cat: &'static str, tx: &mut Tx) {
         self.settings_category = cat;
         self.settings_query.clear();
+        self.settings_dropdown = None;
+        tx.instant();
     }
 
     pub fn clear_settings_query(&mut self, tx: &mut Tx) {
         self.settings_query.clear();
+        self.settings_dropdown = None;
         tx.focus("settings-query", false);
+    }
+
+    pub fn toggle_settings_dropdown(&mut self, id: &'static str) {
+        if self.settings_dropdown == Some(id) {
+            self.settings_dropdown = None;
+        } else {
+            self.settings_dropdown = Some(id);
+        }
+    }
+
+    pub fn close_settings_dropdown(&mut self) {
+        self.settings_dropdown = None;
     }
 
     pub fn toggle_settings(&mut self, tx: &mut Tx) {
@@ -729,7 +748,9 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if s.page == Page::Settings {
         if ev.key == Key::Escape {
-            if !s.settings_query.text.is_empty() {
+            if s.settings_dropdown.is_some() {
+                s.close_settings_dropdown();
+            } else if !s.settings_query.text.is_empty() {
                 s.clear_settings_query(tx);
             } else {
                 s.close_settings(tx);
