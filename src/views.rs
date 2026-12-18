@@ -1039,7 +1039,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 }
 
 fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
-    let content_w = (win_w - 64.0).clamp(680.0, 1040.0);
+    let content_w = (win_w - 64.0).clamp(620.0, 960.0);
     let snap = &s.stats_snapshot;
     let ov = snap.overview;
 
@@ -1064,48 +1064,55 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ov.current_streak_days,
         if ov.current_streak_days == 1 { "day" } else { "days" }
     );
-    let streak_sub = format!(
-        "best: {} {}",
-        ov.best_streak_days,
-        if ov.best_streak_days == 1 { "day" } else { "days" }
-    );
+    let streak_sub = format!("best {}", ov.best_streak_days);
 
     let nav_bar = row()
         .key("stats-nav")
         .w(content_w)
-        .pb(14.0)
+        .pb(12.0)
         .items_center()
         .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.08))
+        .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
         .child(
             tactile(
                 row()
                     .key("stats-back")
-                    .px(14.0)
+                    .px(10.0)
                     .py(6.0)
                     .radius(6.0)
                     .cursor(Cursor::Pointer)
-                    .hover(theme.surface)
-                    .child(text("← Back (esc)").font(TextStyle::new(14.0, 500.0)).color(theme.text_subtle)),
+                    .hover(Color::WHITE.alpha(0.05))
+                    .child(
+                        text("← back (esc)")
+                            .font(TextStyle::new(12.5, 500.0).family(MONO_FAMILY))
+                            .color(theme.text_subtle),
+                    ),
             )
             .on_press(|s: &mut AppState, tx: &mut Tx| s.close_stats(tx)),
         )
-        .child(text("Statistics").font(TextStyle::new(24.0, 800.0)).color(theme.text))
+        .child(
+            text("stats")
+                .font(TextStyle::new(16.0, 700.0).family(MONO_FAMILY))
+                .color(theme.text),
+        )
         .child(
             row()
-                .gap(10.0)
+                .gap(6.0)
                 .items_center()
                 .child(
                     tactile(
                         row()
                             .key("stats-export")
-                            .px(14.0)
+                            .px(10.0)
                             .py(6.0)
                             .radius(6.0)
-                            .fill(theme.surface)
-                            .hover(theme.sub_surface)
+                            .hover(Color::WHITE.alpha(0.05))
                             .cursor(Cursor::Pointer)
-                            .child(text("Export CSV").font(TextStyle::new(12.0, 600.0)).color(theme.text)),
+                            .child(
+                                text("export csv")
+                                    .font(TextStyle::new(12.0, 500.0).family(MONO_FAMILY))
+                                    .color(theme.text_subtle),
+                            ),
                     )
                     .on_press(|s: &mut AppState, tx: &mut Tx| s.export_csv(tx)),
                 )
@@ -1113,152 +1120,322 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     tactile(
                         row()
                             .key("stats-clear")
-                            .px(14.0)
+                            .px(10.0)
                             .py(6.0)
                             .radius(6.0)
-                            .fill(if s.clear_confirming { theme.error.alpha(0.2) } else { theme.surface })
-                            .hover(theme.sub_surface)
+                            .fill(if s.clear_confirming {
+                                theme.error.alpha(0.18)
+                            } else {
+                                Color::TRANSPARENT
+                            })
+                            .hover(theme.error.alpha(0.12))
                             .cursor(Cursor::Pointer)
                             .child(
-                                text(if s.clear_confirming { "Confirm Clear?" } else { "Clear History" })
-                                    .font(TextStyle::new(12.0, 600.0))
-                                    .color(theme.error),
+                                text(if s.clear_confirming {
+                                    "confirm clear?"
+                                } else {
+                                    "clear"
+                                })
+                                .font(TextStyle::new(12.0, 500.0).family(MONO_FAMILY))
+                                .color(if s.clear_confirming {
+                                    theme.error
+                                } else {
+                                    theme.error.alpha(0.75)
+                                }),
                             ),
                     )
                     .on_press(|s: &mut AppState, tx: &mut Tx| s.click_clear_history(tx)),
                 ),
         );
 
+    // Single flat borderless overview strip — one focal accent (best wpm), zero card soup.
+    let v_sep = || el().w(1.0).h(36.0).fill(Color::WHITE.alpha(0.06));
     let vitals = row()
         .w_full()
+        .px(20.0)
+        .py(18.0)
+        .radius(10.0)
+        .fill(theme.surface.alpha(0.32))
+        .items_center()
+        .child(vital_col("best wpm", &(ov.best_wpm.round() as i32).to_string(), None, theme.accent, theme))
+        .child(v_sep())
+        .child(vital_col("tests", &ov.total_tests.to_string(), None, theme.text, theme))
+        .child(v_sep())
+        .child(vital_col("time typing", &time_str, None, theme.text, theme))
+        .child(v_sep())
+        .child(vital_col("words typed", &words_str, None, theme.text, theme))
+        .child(v_sep())
+        .child(vital_col("streak", &streak_str, Some(&streak_sub), theme.text, theme));
+
+    // Monkeytype-style 2-group personal bests (words | time).
+    let peak_pb = snap
+        .personal_bests
+        .iter()
+        .map(|p| p.wpm)
+        .fold(0.0_f64, f64::max);
+    let words_pbs: Vec<_> = snap.personal_bests.iter().filter(|p| p.mode == "words").collect();
+    let time_pbs: Vec<_> = snap.personal_bests.iter().filter(|p| p.mode == "time").collect();
+    let pb_group = |title: &str, items: Vec<&crate::stats::PersonalBestItem>| {
+        let mut r = row().w_full().gap(8.0);
+        for pb in items {
+            let lbl = if pb.mode == "words" {
+                format!("{}", pb.mode_limit)
+            } else {
+                format!("{}s", pb.mode_limit)
+            };
+            let has_pb = pb.wpm > 0.0;
+            let is_top = has_pb && (pb.wpm - peak_pb).abs() < 0.01;
+            let val = if has_pb {
+                (pb.wpm.round() as i32).to_string()
+            } else {
+                "—".to_owned()
+            };
+            let acc_str = if has_pb {
+                format!("{:.0}%", pb.accuracy)
+            } else {
+                " ".to_owned()
+            };
+            r = r.child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(2.0)
+                    .child(
+                        text(lbl)
+                            .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY).features("'tnum' 1"))
+                            .color(theme.text_subtle),
+                    )
+                    .child(
+                        text(val)
+                            .font(TextStyle::new(26.0, 800.0).family(MONO_FAMILY).lh(30.0).features("'tnum' 1"))
+                            .color(if is_top {
+                                theme.accent
+                            } else if has_pb {
+                                theme.text
+                            } else {
+                                theme.text_muted.alpha(0.5)
+                            }),
+                    )
+                    .child(
+                        text(acc_str)
+                            .font(TextStyle::new(11.0, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
+                            .color(theme.text_subtle.alpha(0.75)),
+                    ),
+            );
+        }
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .px(18.0)
+            .py(14.0)
+            .gap(10.0)
+            .radius(10.0)
+            .fill(theme.surface.alpha(0.32))
+            .child(
+                text(title.to_owned())
+                    .font(TextStyle::new(11.5, 600.0).family(MONO_FAMILY))
+                    .color(theme.text_subtle.alpha(0.8)),
+            )
+            .child(r)
+    };
+    let pb_section = row()
+        .w_full()
         .gap(12.0)
-        .child(vital_card("tests", &ov.total_tests.to_string(), None, theme))
-        .child(vital_card("time typing", &time_str, None, theme))
-        .child(vital_card("words typed", &words_str, None, theme))
-        .child(vital_card("best wpm", &(ov.best_wpm.round() as i32).to_string(), None, theme))
-        .child(vital_card("current streak", &streak_str, Some(&streak_sub), theme));
+        .child(pb_group("words", words_pbs))
+        .child(pb_group("time", time_pbs));
 
     let mom = snap.momentum;
-    let mom_rows = if mom.total_completed > 0 {
-        let arrow = if mom.recent_wpm >= mom.avg_wpm { "↑" } else { "↓" };
+    let mom_rows: Vec<(&str, String, String, String, Option<bool>)> = if mom.total_completed > 0 {
         vec![
-            ("speed (wpm)", format!("{}", mom.best_wpm.round() as i32), format!("{:.1}", mom.avg_wpm), format!("{:.1} {arrow}", mom.recent_wpm)),
-            ("raw speed", format!("{}", mom.best_raw.round() as i32), format!("{:.1}", mom.avg_raw), format!("{:.1}", mom.recent_raw)),
-            ("accuracy", format!("{:.1}%", mom.best_acc), format!("{:.1}%", mom.avg_acc), format!("{:.1}%", mom.recent_acc)),
-            ("consistency", format!("{:.0}%", mom.best_con), format!("{:.0}%", mom.avg_con), format!("{:.0}%", mom.recent_con)),
+            (
+                "wpm",
+                format!("{}", mom.best_wpm.round() as i32),
+                format!("{:.1}", mom.avg_wpm),
+                format!("{:.1}", mom.recent_wpm),
+                Some(mom.recent_wpm >= mom.avg_wpm),
+            ),
+            (
+                "raw",
+                format!("{}", mom.best_raw.round() as i32),
+                format!("{:.1}", mom.avg_raw),
+                format!("{:.1}", mom.recent_raw),
+                Some(mom.recent_raw >= mom.avg_raw),
+            ),
+            (
+                "accuracy",
+                format!("{:.1}%", mom.best_acc),
+                format!("{:.1}%", mom.avg_acc),
+                format!("{:.1}%", mom.recent_acc),
+                Some(mom.recent_acc >= mom.avg_acc),
+            ),
+            (
+                "consistency",
+                format!("{:.0}%", mom.best_con),
+                format!("{:.0}%", mom.avg_con),
+                format!("{:.0}%", mom.recent_con),
+                Some(mom.recent_con >= mom.avg_con),
+            ),
         ]
     } else {
         vec![
-            ("speed (wpm)", "--".into(), "--".into(), "--".into()),
-            ("raw speed", "--".into(), "--".into(), "--".into()),
-            ("accuracy", "--".into(), "--".into(), "--".into()),
-            ("consistency", "--".into(), "--".into(), "--".into()),
+            ("wpm", "—".into(), "—".into(), "—".into(), None),
+            ("raw", "—".into(), "—".into(), "—".into(), None),
+            ("accuracy", "—".into(), "—".into(), "—".into(), None),
+            ("consistency", "—".into(), "—".into(), "—".into(), None),
         ]
     };
 
     let mut mom_box = col()
         .w_full()
-        .px(20.0)
-        .py(16.0)
-        .gap(8.0)
-        .radius(10.0)
-        .fill(theme.card_bg)
-        .border(1.0, theme.border)
-        .child(text("Performance Momentum").font(TextStyle::new(17.0, 700.0)).color(theme.text))
+        .gap(0.0)
         .child(
-            text("Comparing your all-time peak and lifetime baseline against your last 10 tests")
-                .font(TextStyle::new(13.0, 400.0))
-                .color(theme.text_subtle),
+            row()
+                .w_full()
+                .pb(8.0)
+                .items_center()
+                .justify_between()
+                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
+                .child(
+                    text("momentum")
+                        .font(TextStyle::new(13.0, 600.0).family(MONO_FAMILY))
+                        .color(theme.text_subtle),
+                )
+                .child(
+                    text("peak vs lifetime vs last 10")
+                        .font(TextStyle::new(11.0, 400.0).family(MONO_FAMILY))
+                        .color(theme.text_subtle.alpha(0.65)),
+                ),
         )
         .child(
             row()
                 .w_full()
                 .py(8.0)
                 .gap(16.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
-                .child(el().grow(1.0).child(text("metric").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)))
-                .child(el().w(160.0).child(text("all-time peak").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)))
-                .child(el().w(160.0).child(text("lifetime avg").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)))
-                .child(el().w(180.0).child(text("recent form (last 10)").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle))),
+                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.05))
+                .child(
+                    el().grow(1.0).child(
+                        text("metric")
+                            .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY))
+                            .color(theme.text_subtle.alpha(0.75)),
+                    ),
+                )
+                .child(
+                    el().w(120.0).justify_end().child(
+                        text("peak")
+                            .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY))
+                            .color(theme.text_subtle.alpha(0.75)),
+                    ),
+                )
+                .child(
+                    el().w(120.0).justify_end().child(
+                        text("lifetime")
+                            .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY))
+                            .color(theme.text_subtle.alpha(0.75)),
+                    ),
+                )
+                .child(
+                    el().w(130.0).justify_end().child(
+                        text("last 10")
+                            .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY))
+                            .color(theme.text_subtle.alpha(0.75)),
+                    ),
+                ),
         );
-    for (idx, (lbl, best, avg, rec)) in mom_rows.iter().enumerate() {
-        let mut r = row()
-            .w_full()
-            .py(8.0)
-            .gap(16.0);
+    for (idx, (lbl, best, avg, rec, up)) in mom_rows.iter().enumerate() {
+        let mut r = row().w_full().py(9.0).gap(16.0).items_center();
         if idx + 1 < mom_rows.len() {
             r = r.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.04));
         }
+        let rec_cell = match up {
+            Some(true) => row()
+                .gap(5.0)
+                .items_center()
+                .child(
+                    text(rec.clone())
+                        .font(TextStyle::new(14.0, 700.0).family(MONO_FAMILY).features("'tnum' 1"))
+                        .color(theme.text),
+                )
+                .child(
+                    text("↑")
+                        .font(TextStyle::new(12.0, 700.0).family(MONO_FAMILY))
+                        .color(theme.accent),
+                ),
+            Some(false) => row()
+                .gap(5.0)
+                .items_center()
+                .child(
+                    text(rec.clone())
+                        .font(TextStyle::new(14.0, 700.0).family(MONO_FAMILY).features("'tnum' 1"))
+                        .color(theme.text),
+                )
+                .child(
+                    text("↓")
+                        .font(TextStyle::new(12.0, 700.0).family(MONO_FAMILY))
+                        .color(theme.error),
+                ),
+            None => row().child(
+                text(rec.clone())
+                    .font(TextStyle::new(14.0, 500.0).family(MONO_FAMILY))
+                    .color(theme.text_subtle),
+            ),
+        };
         mom_box = mom_box.child(
-            r.child(el().grow(1.0).child(text(*lbl).font(TextStyle::new(14.0, 500.0)).color(theme.text)))
-                .child(el().w(160.0).child(text(best.clone()).font(TextStyle::new(16.0, 800.0).features("'tnum' 1")).color(theme.accent)))
-                .child(el().w(160.0).child(text(avg.clone()).font(TextStyle::new(15.0, 500.0).features("'tnum' 1")).color(theme.text_subtle)))
-                .child(el().w(180.0).child(text(rec.clone()).font(TextStyle::new(16.0, 700.0).features("'tnum' 1")).color(theme.text))),
+            r.child(
+                el().grow(1.0).child(
+                    text(*lbl)
+                        .font(TextStyle::new(13.0, 500.0).family(MONO_FAMILY))
+                        .color(theme.text),
+                ),
+            )
+            .child(
+                el().w(120.0).justify_end().child(
+                    text(best.clone())
+                        .font(TextStyle::new(14.0, 700.0).family(MONO_FAMILY).features("'tnum' 1"))
+                        .color(theme.accent),
+                ),
+            )
+            .child(
+                el().w(120.0).justify_end().child(
+                    text(avg.clone())
+                        .font(TextStyle::new(13.5, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
+                        .color(theme.text_subtle),
+                ),
+            )
+            .child(el().w(130.0).justify_end().child(rec_cell)),
         );
     }
 
-    let mut pb_rows = col()
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .radius(10.0)
-        .fill(theme.card_bg)
-        .border(1.0, theme.border);
-    for chunk in snap.personal_bests.chunks(4) {
-        let mut r = row().w_full().gap(14.0);
-        for pb in chunk {
-            let label = if pb.mode == "words" {
-                format!("words {}", pb.mode_limit)
-            } else {
-                format!("time {}s", pb.mode_limit)
-            };
-            let val = if pb.wpm > 0.0 {
-                format!("{} wpm / {:.0}%", pb.wpm.round() as i32, pb.accuracy)
-            } else {
-                "--".to_owned()
-            };
-            r = r.child(
-                col()
-                    .grow(1.0)
-                    .px(14.0)
-                    .py(10.0)
-                    .gap(2.0)
-                    .radius(8.0)
-                    .fill(Color::BLACK.alpha(0.22))
-                    .border(1.0, Color::WHITE.alpha(0.03))
-                    .child(text(label).font(TextStyle::new(12.0, 600.0)).color(theme.text_muted))
-                    .child(
-                        text(val)
-                            .font(TextStyle::new(17.0, 700.0).features("'tnum' 1"))
-                            .color(if pb.wpm > 0.0 { theme.text } else { theme.text_muted.alpha(0.4) }),
-                    ),
-            );
-        }
-        pb_rows = pb_rows.child(r);
-    }
-
-    let mut filter_capsule = row()
-        .px(4.0)
-        .py(2.0)
-        .gap(4.0)
-        .radius(6.0)
-        .fill(Color::BLACK.alpha(0.25))
-        .border(1.0, Color::WHITE.alpha(0.08));
+    let mut filter_pills = row().gap(4.0).items_center();
     for mode in ["all", "words", "time"] {
         let active = s.history_filter == mode;
         let m = mode;
-        filter_capsule = filter_capsule.child(
+        filter_pills = filter_pills.child(
             row()
                 .key(format!("hist-filter-{mode}"))
+                .h(26.0)
                 .px(10.0)
-                .py(3.0)
-                .radius(4.0)
-                .opacity(if active { 1.0 } else { 0.6 })
+                .radius(5.0)
+                .items_center()
+                .fill(if active {
+                    theme.accent
+                } else {
+                    theme.surface.alpha(0.55)
+                })
+                .hover(if active {
+                    theme.accent
+                } else {
+                    theme.sub_surface
+                })
                 .cursor(Cursor::Pointer)
                 .child(
                     text(mode)
-                        .font(TextStyle::new(12.0, if active { 700.0 } else { 500.0 }))
-                        .color(if active { theme.accent } else { theme.text }),
+                        .font(TextStyle::new(11.5, if active { 700.0 } else { 500.0 }).family(MONO_FAMILY))
+                        .color(if active {
+                            theme.accent_fg
+                        } else {
+                            theme.text_subtle
+                        }),
                 )
                 .on_press(move |s: &mut AppState, _tx: &mut Tx| s.set_history_filter(m)),
         );
@@ -1266,37 +1443,53 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     let mut hist_section = col()
         .w_full()
-        .gap(8.0)
+        .gap(0.0)
         .child(
             row()
                 .w_full()
+                .pb(10.0)
                 .justify_between()
                 .items_center()
-                .child(text("Test History").font(TextStyle::new(17.0, 700.0)).color(theme.text))
-                .child(filter_capsule),
+                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
+                .child(
+                    row()
+                        .gap(10.0)
+                        .items_center()
+                        .child(
+                            text("history")
+                                .font(TextStyle::new(13.0, 600.0).family(MONO_FAMILY))
+                                .color(theme.text_subtle),
+                        )
+                        .child(
+                            text(format!("{}", snap.total_filtered))
+                                .font(TextStyle::new(11.5, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
+                                .color(theme.text_subtle.alpha(0.6)),
+                        ),
+                )
+                .child(filter_pills),
         )
         .child(
             row()
                 .w_full()
-                .px(14.0)
+                .px(10.0)
                 .py(8.0)
-                .gap(16.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
-                .child(hist_cell("date", 140.0, theme.text_muted, 600.0))
-                .child(hist_cell("mode", 105.0, theme.text_muted, 600.0))
-                .child(hist_cell("wpm", 75.0, theme.text_muted, 600.0))
-                .child(hist_cell("raw", 70.0, theme.text_muted, 600.0))
-                .child(hist_cell("acc", 75.0, theme.text_muted, 600.0))
-                .child(hist_cell("consistency", 105.0, theme.text_muted, 600.0))
-                .child(hist_cell("chars (ok/err/ext/miss)", 160.0, theme.text_muted, 600.0)),
+                .gap(12.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.05))
+                .child(hist_hdr("date", 148.0, false, theme))
+                .child(hist_hdr("mode", 104.0, false, theme))
+                .child(hist_hdr("wpm", 68.0, true, theme))
+                .child(hist_hdr("raw", 64.0, true, theme))
+                .child(hist_hdr("acc", 68.0, true, theme))
+                .child(hist_hdr("con", 68.0, true, theme))
+                .child(hist_hdr("chars", 150.0, true, theme)),
         );
 
     if snap.history.is_empty() {
         hist_section = hist_section.child(
-            el().w_full().py(24.0).center().child(
-                text("no tests recorded yet. Complete tests to build your statistics!")
-                    .font(TextStyle::new(15.0, 500.0))
-                    .color(theme.text_muted),
+            el().w_full().py(28.0).center().child(
+                text("no tests recorded yet")
+                    .font(TextStyle::new(13.0, 500.0).family(MONO_FAMILY))
+                    .color(theme.text_subtle),
             ),
         );
     } else {
@@ -1310,41 +1503,67 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 "{}/{}/{}/{}",
                 item.correct_chars, item.incorrect_chars, item.extra_chars, item.missed_chars
             );
+            let mut c_spans = Vec::with_capacity(7);
+            let mut pos = 0usize;
+            for (seg, col) in [
+                (item.correct_chars.to_string(), theme.text),
+                ("/".to_owned(), theme.text_muted),
+                (item.incorrect_chars.to_string(), theme.error),
+                ("/".to_owned(), theme.text_muted),
+                (item.extra_chars.to_string(), theme.overflow),
+                ("/".to_owned(), theme.text_muted),
+                (item.missed_chars.to_string(), theme.text_subtle),
+            ] {
+                let len = seg.len();
+                c_spans.push(Span::new(pos, pos + len).color(col));
+                pos += len;
+            }
+            let mut hr = row()
+                .key(format!("hist-row-{idx}"))
+                .w_full()
+                .px(10.0)
+                .py(9.0)
+                .gap(12.0)
+                .radius(5.0)
+                .items_center()
+                .hover(Color::WHITE.alpha(0.035));
+            if idx + 1 < snap.history.len() {
+                hr = hr.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.035));
+            }
             hist_section = hist_section.child(
-                row()
-                    .key(format!("hist-row-{idx}"))
-                    .w_full()
-                    .px(14.0)
-                    .py(9.0)
-                    .gap(16.0)
-                    .radius(8.0)
-                    .fill(theme.card_bg)
-                    .hover(theme.card_hover_bg)
-                    .child(hist_cell(&format_local_short(item.timestamp), 140.0, theme.text_subtle, 400.0))
-                    .child(hist_cell(&mode_str, 105.0, theme.text, 600.0))
-                    .child(hist_cell(&(item.wpm.round() as i32).to_string(), 75.0, theme.accent, 800.0))
-                    .child(hist_cell(&(item.raw_wpm.round() as i32).to_string(), 70.0, theme.text_muted, 400.0))
-                    .child(hist_cell(&format!("{:.0}%", item.accuracy), 75.0, theme.text, 600.0))
-                    .child(hist_cell(&format!("{:.0}%", item.consistency), 105.0, theme.text_subtle, 400.0))
-                    .child(hist_cell(&chars_str, 160.0, theme.text, 400.0)),
+                hr.child(hist_cell(&format_local_short(item.timestamp), 148.0, theme.text_subtle, 400.0, false))
+                    .child(hist_cell(&mode_str, 104.0, theme.text, 500.0, false))
+                    .child(hist_cell(&(item.wpm.round() as i32).to_string(), 68.0, theme.accent, 700.0, true))
+                    .child(hist_cell(&(item.raw_wpm.round() as i32).to_string(), 64.0, theme.text_subtle, 400.0, true))
+                    .child(hist_cell(&format!("{:.0}%", item.accuracy), 68.0, theme.text, 500.0, true))
+                    .child(hist_cell(&format!("{:.0}%", item.consistency), 68.0, theme.text_subtle, 400.0, true))
+                    .child(
+                        el().w(150.0).grow(1.0).justify_end().child(
+                            rich(chars_str, c_spans)
+                                .font(TextStyle::new(12.5, 500.0).family(MONO_FAMILY).features("'tnum' 1"))
+                                .nowrap(),
+                        ),
+                    ),
             );
         }
         if snap.total_filtered > s.history_limit as i32 {
-            let label = format!("Load More (showing {} of {})", snap.history.len(), snap.total_filtered);
+            let label = format!("load more ({} of {})", snap.history.len(), snap.total_filtered);
             hist_section = hist_section.child(
-                el().w_full().pt(8.0).center().child(
+                el().w_full().pt(12.0).center().child(
                     tactile(
                         row()
                             .key("stats-load-more")
-                            .px(24.0)
-                            .py(8.0)
+                            .px(16.0)
+                            .py(7.0)
                             .radius(6.0)
-                            .fill(Color::WHITE.alpha(0.04))
-                            .border(1.0, Color::WHITE.alpha(0.08))
-                            .hover(Color::WHITE.alpha(0.08))
-                            .hover_border(Color::WHITE.alpha(0.16))
+                            .fill(theme.surface.alpha(0.55))
+                            .hover(theme.sub_surface)
                             .cursor(Cursor::Pointer)
-                            .child(text(label).font(TextStyle::new(13.0, 600.0)).color(theme.text)),
+                            .child(
+                                text(label)
+                                    .font(TextStyle::new(12.0, 500.0).family(MONO_FAMILY).features("'tnum' 1"))
+                                    .color(theme.text_subtle),
+                            ),
                     )
                     .on_press(|s: &mut AppState, _tx: &mut Tx| s.load_more_history()),
                 ),
@@ -1357,7 +1576,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .w_full()
         .h_full()
         .items_center()
-        .pt(24.0)
+        .pt(20.0)
         .child(nav_bar);
 
     if let Some(msg) = &s.toast_msg {
@@ -1366,7 +1585,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .pt(8.0)
                 .child(
                     text(msg.clone())
-                        .font(TextStyle::new(12.5, 500.0))
+                        .font(TextStyle::new(12.0, 500.0).family(MONO_FAMILY))
                         .color(theme.accent),
                 ),
         );
@@ -1374,10 +1593,11 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     let body = col()
         .w(content_w)
-        .py(16.0)
+        .py(20.0)
         .pb(48.0)
         .gap(28.0)
         .child(vitals)
+        .child(pb_section)
         .child(heatmap_view(
             &snap.activity,
             snap.period_tests,
@@ -1386,13 +1606,6 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             theme,
         ))
         .child(mom_box)
-        .child(
-            col()
-                .w_full()
-                .gap(12.0)
-                .child(text("Personal Bests").font(TextStyle::new(17.0, 700.0)).color(theme.text))
-                .child(pb_rows),
-        )
         .child(hist_section);
 
     page.child(
@@ -1406,40 +1619,55 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     )
 }
 
-fn vital_card(label: &str, value: &str, sub: Option<&str>, theme: &Theme) -> El {
-    let mut card = col()
+fn vital_col(label: &str, value: &str, sub: Option<&str>, color: Color, theme: &Theme) -> El {
+    let mut c = col()
         .grow(1.0)
-        .px(16.0)
-        .py(14.0)
+        .min_w(0.0)
+        .items_center()
         .gap(2.0)
-        .radius(10.0)
-        .fill(theme.card_bg)
-        .border(1.0, theme.border)
-        .child(
-            text(value.to_owned())
-                .font(TextStyle::new(30.0, 800.0).features("'tnum' 1"))
-                .color(theme.accent),
-        )
         .child(
             text(label.to_owned())
-                .font(TextStyle::new(13.0, 600.0))
+                .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY))
                 .color(theme.text_subtle),
+        )
+        .child(
+            text(value.to_owned())
+                .font(TextStyle::new(26.0, 800.0).family(MONO_FAMILY).lh(30.0).features("'tnum' 1"))
+                .color(color),
         );
     if let Some(sub_text) = sub {
-        card = card.child(
+        c = c.child(
             text(sub_text.to_owned())
-                .font(TextStyle::new(11.0, 500.0))
-                .color(theme.text_subtle),
+                .font(TextStyle::new(10.5, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
+                .color(theme.text_subtle.alpha(0.7)),
         );
     }
-    card
+    c
 }
 
-fn hist_cell(val: &str, width: f32, color: Color, weight: f32) -> El {
-    el().w(width).grow(1.0).child(
+fn hist_hdr(label: &str, width: f32, align_end: bool, theme: &Theme) -> El {
+    let mut cell = el().w(width).grow(1.0);
+    if align_end {
+        cell = cell.justify_end();
+    }
+    cell.child(
+        text(label.to_owned())
+            .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY))
+            .color(theme.text_subtle.alpha(0.75))
+            .nowrap(),
+    )
+}
+
+fn hist_cell(val: &str, width: f32, color: Color, weight: f32, align_end: bool) -> El {
+    let mut cell = el().w(width).grow(1.0);
+    if align_end {
+        cell = cell.justify_end();
+    }
+    cell.child(
         text(val.to_owned())
-            .font(TextStyle::new(13.0, weight).features("'tnum' 1"))
-            .color(color),
+            .font(TextStyle::new(12.5, weight).family(MONO_FAMILY).features("'tnum' 1"))
+            .color(color)
+            .nowrap(),
     )
 }
 
