@@ -40,6 +40,8 @@ pub struct AppState {
     pub page: Page,
     pub stats_origin: Page,
     pub settings_origin: Page,
+    pub settings_query: TextEdit,
+    pub settings_category: &'static str,
     pub palette_open: bool,
     pub palette_query: TextEdit,
     pub palette_selected: usize,
@@ -94,6 +96,8 @@ impl AppState {
             page: Page::Typing,
             stats_origin: Page::Typing,
             settings_origin: Page::Typing,
+            settings_query: TextEdit::new(""),
+            settings_category: "all",
             palette_open: false,
             palette_query: TextEdit::new(""),
             palette_selected: 0,
@@ -208,6 +212,7 @@ impl AppState {
                 self.next_tick_at = None;
                 self.fail_restart_at = None;
                 self.show_results();
+                tx.instant();
             }
         }
         self.sync_timers(tx.clock(), tx);
@@ -241,6 +246,7 @@ impl AppState {
         self.refresh_layout();
         self.on_engine_state_transition(tx);
         tx.blur();
+        tx.instant();
     }
 
     pub fn repeat_test(&mut self, tx: &mut Tx) {
@@ -249,6 +255,7 @@ impl AppState {
         self.refresh_layout();
         self.on_engine_state_transition(tx);
         tx.blur();
+        tx.instant();
     }
 
     pub fn practice_errors(&mut self, tx: &mut Tx) {
@@ -259,6 +266,7 @@ impl AppState {
             self.refresh_layout();
             self.on_engine_state_transition(tx);
             tx.blur();
+            tx.instant();
         }
     }
 
@@ -276,6 +284,7 @@ impl AppState {
         self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
         self.sync_timers(tx.clock(), tx);
         tx.blur();
+        tx.instant();
     }
 
     pub fn close_stats(&mut self, tx: &mut Tx) {
@@ -287,6 +296,7 @@ impl AppState {
                 self.engine.resume();
             }
             self.sync_timers(tx.clock(), tx);
+            tx.instant();
         }
         self.stats_origin = Page::Typing;
     }
@@ -305,14 +315,18 @@ impl AppState {
         }
         self.reset_confirming = false;
         self.reset_reset_at = None;
+        self.settings_query.clear();
+        self.settings_category = "all";
         self.page = Page::Settings;
         self.sync_timers(tx.clock(), tx);
-        tx.blur();
+        tx.focus("settings-query", false);
+        tx.instant();
     }
 
     pub fn close_settings(&mut self, tx: &mut Tx) {
         self.reset_confirming = false;
         self.reset_reset_at = None;
+        self.settings_query.clear();
         match self.settings_origin {
             Page::Results => {
                 self.page = Page::Results;
@@ -336,6 +350,18 @@ impl AppState {
             }
         }
         self.settings_origin = Page::Typing;
+        tx.blur();
+        tx.instant();
+    }
+
+    pub fn set_settings_category(&mut self, cat: &'static str) {
+        self.settings_category = cat;
+        self.settings_query.clear();
+    }
+
+    pub fn clear_settings_query(&mut self, tx: &mut Tx) {
+        self.settings_query.clear();
+        tx.focus("settings-query", false);
     }
 
     pub fn toggle_settings(&mut self, tx: &mut Tx) {
@@ -703,7 +729,11 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if s.page == Page::Settings {
         if ev.key == Key::Escape {
-            s.close_settings(tx);
+            if !s.settings_query.text.is_empty() {
+                s.clear_settings_query(tx);
+            } else {
+                s.close_settings(tx);
+            }
             return true;
         }
         return false;
