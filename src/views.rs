@@ -775,8 +775,10 @@ fn typing_canvas(
 }
 
 fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
-    let content_w = (win_w - 64.0).clamp(680.0, 1040.0);
-    let chart_w = (content_w - 182.0).max(460.0);
+    let content_w = (win_w - 64.0).clamp(620.0, 980.0);
+    let hero_w = 158.0;
+    let col_gap = 28.0;
+    let chart_w = (content_w - hero_w - col_gap).max(420.0);
 
     let net_wpm = s.engine.net_wpm().round() as i32;
     let raw_wpm = s.engine.raw_wpm().round() as i32;
@@ -791,44 +793,46 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     } else {
         format_language_label(s.engine.language)
     };
-    let mut type_lines = if s.engine.is_practice {
+    let mode_line = if s.engine.is_practice {
         format!("practice / {lang_label}")
     } else if s.engine.mode == TestMode::Words {
         format!("words {} / {lang_label}", s.engine.mode_limit)
     } else {
         format!("time {}s / {lang_label}", s.engine.mode_limit)
     };
+    let mut mods = Vec::new();
     if s.engine.punctuation_enabled {
-        type_lines.push_str("\npunctuation");
+        mods.push("punctuation");
     }
     if s.engine.numbers_enabled {
-        type_lines.push_str("\nnumbers");
+        mods.push("numbers");
     }
 
     let mut type_box = col()
-        .w(150.0)
-        .gap(4.0)
-        .child(text("test type").font(TextStyle::new(15.0, 500.0)).color(theme.text_muted.alpha(0.75)))
-        .child(text(type_lines).font(TextStyle::new(16.0, 600.0).lh(22.0)).color(theme.text));
-
-    if s.last_result_is_pb {
+        .w(hero_w)
+        .gap(3.0)
+        .child(
+            text("test type")
+                .font(TextStyle::new(11.5, 500.0).family(MONO_FAMILY))
+                .color(theme.text_subtle),
+        )
+        .child(
+            text(mode_line)
+                .font(TextStyle::new(14.0, 600.0).family(MONO_FAMILY).lh(20.0))
+                .color(theme.text),
+        );
+    if !mods.is_empty() {
         type_box = type_box.child(
-            row()
-                .mt(4.0)
-                .px(10.0)
-                .py(3.0)
-                .radius(999.0)
-                .fill(theme.accent.alpha(0.12))
-                .border(1.0, theme.accent.alpha(0.32))
-                .child(
-                    text("★ personal best")
-                        .font(TextStyle::new(12.0, 600.0))
-                        .color(theme.accent),
-                ),
+            text(mods.join(" · "))
+                .font(TextStyle::new(11.5, 400.0).family(MONO_FAMILY))
+                .color(theme.text_subtle),
         );
     }
 
-    let chars_str = format!("{}/{}/{}/{}", chars.correct, chars.incorrect, chars.extra, chars.missed);
+    let chars_str = format!(
+        "{}/{}/{}/{}",
+        chars.correct, chars.incorrect, chars.extra, chars.missed
+    );
     let mut c_spans = Vec::with_capacity(7);
     let mut pos = 0usize;
     for (seg, col) in [
@@ -846,37 +850,71 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     }
 
     let secondary_row = row()
-        .w(chart_w)
-        .pl(48.0)
-        .pr(44.0)
-        .justify_between()
-        .child(stat_col("raw", text(raw_wpm.to_string()).font(TextStyle::new(32.0, 700.0).features("'tnum' 1")).color(theme.accent), theme))
-        .child(stat_col("characters", rich(chars_str, c_spans).font(TextStyle::new(24.0, 600.0).features("'tnum' 1")), theme))
-        .child(stat_col("consistency", text(format!("{con}%")).font(TextStyle::new(32.0, 700.0).features("'tnum' 1")).color(theme.accent), theme))
-        .child(stat_col("time", text(format!("{elapsed}s")).font(TextStyle::new(32.0, 700.0).features("'tnum' 1")).color(theme.accent), theme));
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(16.0)
+        .items_start()
+        .child(stat_col(
+            "raw",
+            text(raw_wpm.to_string())
+                .font(TextStyle::new(28.0, 700.0).family(MONO_FAMILY).features("'tnum' 1"))
+                .color(theme.text),
+            None,
+            theme,
+        ))
+        .child(stat_col(
+            "characters",
+            rich(chars_str, c_spans)
+                .font(TextStyle::new(22.0, 700.0).family(MONO_FAMILY).features("'tnum' 1")),
+            Some("ok / err / ext / miss"),
+            theme,
+        ))
+        .child(stat_col(
+            "consistency",
+            text(format!("{con}%"))
+                .font(TextStyle::new(28.0, 700.0).family(MONO_FAMILY).features("'tnum' 1"))
+                .color(theme.text),
+            None,
+            theme,
+        ))
+        .child(stat_col(
+            "time",
+            text(format!("{elapsed}s"))
+                .font(TextStyle::new(28.0, 700.0).family(MONO_FAMILY).features("'tnum' 1"))
+                .color(theme.text),
+            None,
+            theme,
+        ));
 
     let has_errors = !err_words.is_empty();
+    let practice_label = if has_errors {
+        format!("practice · {}", err_words.len())
+    } else {
+        "practice".to_owned()
+    };
     let actions = row()
-        .gap(12.0)
+        .gap(6.0)
         .items_center()
         .child(
-            action_btn("btn-next", icon_arrow_right(16.0, theme.text_muted), false)
+            action_btn("btn-next", icon_arrow_right(14.0, theme.text_subtle), "next", false, theme)
                 .on_press(|s: &mut AppState, tx: &mut Tx| s.restart_test(tx)),
         )
         .child(
-            action_btn("btn-repeat", icon_rotate_cw(16.0, theme.text_muted), false)
+            action_btn("btn-repeat", icon_rotate_cw(14.0, theme.text_subtle), "repeat", false, theme)
                 .on_press(|s: &mut AppState, tx: &mut Tx| s.repeat_test(tx)),
         )
         .child(
             action_btn(
                 "btn-practice",
-                icon_alert_circle(16.0, theme.text_muted),
+                icon_alert_circle(14.0, theme.text_subtle),
+                &practice_label,
                 !has_errors,
+                theme,
             )
             .on_press(|s: &mut AppState, tx: &mut Tx| s.practice_errors(tx)),
         )
         .child(
-            action_btn("btn-stats", icon_chart(16.0, theme.text_muted), false)
+            action_btn("btn-stats", icon_chart(14.0, theme.text_subtle), "stats", false, theme)
                 .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx)),
         );
 
@@ -896,6 +934,26 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         s.last_result_pb_ref
     };
 
+    let mut wpm_header = row().gap(8.0).items_center().child(
+        text("wpm")
+            .font(TextStyle::new(16.0, 500.0).family(MONO_FAMILY))
+            .color(theme.text_subtle),
+    );
+    if s.last_result_is_pb {
+        wpm_header = wpm_header.child(
+            el().px(6.0)
+                .py(2.0)
+                .radius(4.0)
+                .fill(theme.accent)
+                .child(
+                    text("★ pb")
+                        .font(TextStyle::new(10.0, 700.0).family(MONO_FAMILY))
+                        .color(theme.accent_fg)
+                        .nowrap(),
+                ),
+        );
+    }
+
     col()
         .key("results-page")
         .w_full()
@@ -905,27 +963,51 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .child(
             col()
                 .w(content_w)
-                .gap(24.0)
+                .gap(28.0)
                 .items_center()
                 .child(
                     row()
                         .w_full()
-                        .gap(32.0)
-                        .items_start()
+                        .gap(col_gap)
+                        .items_center()
                         .child(
                             col()
                                 .key("results-hero")
-                                .w(150.0)
-                                .gap(14.0)
+                                .w(hero_w)
+                                .gap(16.0)
                                 .child(
                                     col()
-                                        .child(text("wpm").font(TextStyle::new(22.0, 500.0)).color(theme.text_muted.alpha(0.7)))
-                                        .child(text(net_wpm.to_string()).font(TextStyle::new(60.0, 800.0).lh(64.0).features("'tnum' 1")).color(theme.accent)),
+                                        .gap(2.0)
+                                        .child(wpm_header)
+                                        .child(
+                                            text(net_wpm.to_string())
+                                                .font(
+                                                    TextStyle::new(62.0, 800.0)
+                                                        .family(MONO_FAMILY)
+                                                        .lh(64.0)
+                                                        .features("'tnum' 1"),
+                                                )
+                                                .color(theme.accent),
+                                        ),
                                 )
                                 .child(
                                     col()
-                                        .child(text("acc").font(TextStyle::new(22.0, 500.0)).color(theme.text_muted.alpha(0.7)))
-                                        .child(text(format!("{acc}%")).font(TextStyle::new(60.0, 800.0).lh(64.0).features("'tnum' 1")).color(theme.accent)),
+                                        .gap(2.0)
+                                        .child(
+                                            text("acc")
+                                                .font(TextStyle::new(16.0, 500.0).family(MONO_FAMILY))
+                                                .color(theme.text_subtle),
+                                        )
+                                        .child(
+                                            text(format!("{acc}%"))
+                                                .font(
+                                                    TextStyle::new(50.0, 800.0)
+                                                        .family(MONO_FAMILY)
+                                                        .lh(54.0)
+                                                        .features("'tnum' 1"),
+                                                )
+                                                .color(theme.accent),
+                                        ),
                                 ),
                         )
                         .child(
@@ -943,8 +1025,10 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     row()
                         .key("results-secondary")
                         .w_full()
-                        .gap(32.0)
+                        .pt(20.0)
+                        .gap(col_gap)
                         .items_start()
+                        .border_sides([1.0, 0.0, 0.0, 0.0], Color::WHITE.alpha(0.06))
                         .child(type_box)
                         .child(secondary_row),
                 )
@@ -1359,33 +1443,48 @@ fn hist_cell(val: &str, width: f32, color: Color, weight: f32) -> El {
     )
 }
 
-fn stat_col(label: &str, val_el: El, theme: &Theme) -> El {
-    col()
+fn stat_col(label: &str, val_el: El, sub: Option<&str>, theme: &Theme) -> El {
+    let mut c = col()
+        .grow(1.0)
+        .min_w(0.0)
         .items_center()
-        .gap(2.0)
+        .gap(3.0)
         .child(
             text(label.to_owned())
-                .font(TextStyle::new(15.0, 500.0))
-                .color(theme.text_muted.alpha(0.75)),
+                .font(TextStyle::new(11.5, 500.0).family(MONO_FAMILY))
+                .color(theme.text_subtle),
         )
-        .child(val_el)
+        .child(val_el);
+    if let Some(sub_text) = sub {
+        c = c.child(
+            text(sub_text.to_owned())
+                .font(TextStyle::new(10.0, 400.0).family(MONO_FAMILY))
+                .color(theme.text_subtle.alpha(0.7)),
+        );
+    }
+    c
 }
 
-fn action_btn(key: &'static str, icon: El, disabled: bool) -> El {
-    let mut btn = el()
+fn action_btn(key: &'static str, icon: El, label: &str, disabled: bool, theme: &Theme) -> El {
+    let mut btn = row()
         .key(key)
-        .size(44.0, 40.0)
-        .radius(8.0)
-        .center()
-        .fill(Color::WHITE.alpha(0.04))
-        .border(1.0, Color::WHITE.alpha(0.08))
-        .opacity(if disabled { 0.3 } else { 1.0 })
+        .h(36.0)
+        .px(14.0)
+        .gap(7.0)
+        .radius(6.0)
+        .items_center()
+        .justify_center()
+        .opacity(if disabled { 0.32 } else { 1.0 })
         .cursor(if disabled { Cursor::Default } else { Cursor::Pointer })
-        .child(icon);
+        .child(icon)
+        .child(
+            text(label.to_owned())
+                .font(TextStyle::new(12.5, 500.0).family(MONO_FAMILY).features("'tnum' 1"))
+                .color(theme.text_subtle)
+                .nowrap(),
+        );
     if !disabled {
-        btn = tactile(btn)
-            .hover(Color::WHITE.alpha(0.08))
-            .hover_border(Color::WHITE.alpha(0.16));
+        btn = tactile(btn).hover(Color::WHITE.alpha(0.06));
     }
     btn
 }
