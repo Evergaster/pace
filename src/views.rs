@@ -138,8 +138,22 @@ pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
     let t = s.theme();
     let win_w = window_size.0.max(640.0);
     let body = match s.page {
-        Page::Typing => typing_page(s, win_w, t),
-        Page::Results => results_page(s, win_w, t),
+        Page::Typing | Page::Results => {
+            let content = if s.page == Page::Typing {
+                typing_page(s, win_w, t)
+            } else {
+                results_page(s, win_w, t)
+            };
+            col()
+                .key("arena-shell")
+                .w_full()
+                .h_full()
+                .items_center()
+                .pt(28.0)
+                .pb(24.0)
+                .child(mode_bar_view(s, t))
+                .child(content.grow(1.0).min_h(0.0))
+        }
         Page::Stats => stats_page(s, win_w, t),
     };
 
@@ -161,6 +175,8 @@ fn mode_button(
     key: String,
     label: &str,
     active: bool,
+    interactive: bool,
+    fixed_w: Option<f32>,
     icon: Option<El>,
     theme: &Theme,
 ) -> El {
@@ -171,106 +187,130 @@ fn mode_button(
         .h(28.0)
         .px(8.0)
         .gap(5.0)
-        .radius(5.0)
+        .radius(4.0)
         .items_center()
-        .cursor(Cursor::Pointer);
+        .cursor(if interactive { Cursor::Pointer } else { Cursor::Default });
+    if let Some(w) = fixed_w {
+        b = b.w(w).px(0.0).justify_center();
+    }
     if let Some(ic) = icon {
         b = b.child(ic);
     }
-    b.child(text(label.to_owned()).font(TextStyle::new(14.0, weight)).color(fg))
+    let style = if fixed_w.is_some() {
+        TextStyle::new(14.0, weight).features("'tnum' 1")
+    } else {
+        TextStyle::new(14.0, weight)
+    };
+    b.child(text(label.to_owned()).font(style).color(fg))
 }
 
 fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
-    let is_idle = s.engine.state == EngineState::Idle;
+    let interactive = s.engine.state == EngineState::Idle || s.page == Page::Results;
     let words_active = s.engine.mode == TestMode::Words;
     let time_active = s.engine.mode == TestMode::Time;
 
+    let mut words_btn = mode_button(
+        "mode-words".to_owned(),
+        "words",
+        words_active,
+        interactive,
+        None,
+        Some(icon_type(14.0, if words_active { theme.accent } else { theme.text_muted })),
+        theme,
+    );
+    let mut time_btn = mode_button(
+        "mode-time".to_owned(),
+        "time",
+        time_active,
+        interactive,
+        None,
+        Some(icon_clock(14.0, if time_active { theme.accent } else { theme.text_muted })),
+        theme,
+    );
+    if interactive {
+        words_btn = words_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Words, tx));
+        time_btn = time_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Time, tx));
+    }
+
     let mut bar = row()
         .key("mode-capsule")
-        .px(10.0)
+        .px(8.0)
         .py(4.0)
         .gap(8.0)
         .radius(8.0)
         .items_center()
         .fill(Color::BLACK.alpha(0.25))
         .border(1.0, Color::WHITE.alpha(0.082))
-        .opacity(if is_idle || s.page == Page::Results { 1.0 } else { 0.0 })
-        .child(
-            mode_button(
-                "mode-words".to_owned(),
-                "words",
-                words_active,
-                Some(icon_type(14.0, if words_active { theme.accent } else { theme.text_muted })),
-                theme,
-            )
-            .on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Words, tx)),
-        )
-        .child(
-            mode_button(
-                "mode-time".to_owned(),
-                "time",
-                time_active,
-                Some(icon_clock(14.0, if time_active { theme.accent } else { theme.text_muted })),
-                theme,
-            )
-            .on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Time, tx)),
-        )
+        .opacity(if interactive { 1.0 } else { 0.0 })
+        .child(words_btn)
+        .child(time_btn)
         .child(el().w(1.0).h(14.0).fill(Color::WHITE.alpha(0.125)));
 
     if words_active {
         for &limit in &WORD_LIMITS {
             let active = s.config.word_limit == limit;
-            bar = bar.child(
-                mode_button(
-                    format!("word-limit-{limit}"),
-                    &limit.to_string(),
-                    active,
-                    None,
-                    theme,
-                )
-                .on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx)),
+            let mut btn = mode_button(
+                format!("word-limit-{limit}"),
+                &limit.to_string(),
+                active,
+                interactive,
+                Some(40.0),
+                None,
+                theme,
             );
+            if interactive {
+                btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx));
+            }
+            bar = bar.child(btn);
         }
     } else {
         for &limit in &TIME_LIMITS {
             let active = s.config.time_limit == limit;
-            bar = bar.child(
-                mode_button(
-                    format!("time-limit-{limit}"),
-                    &limit.to_string(),
-                    active,
-                    None,
-                    theme,
-                )
-                .on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx)),
+            let mut btn = mode_button(
+                format!("time-limit-{limit}"),
+                &limit.to_string(),
+                active,
+                interactive,
+                Some(40.0),
+                None,
+                theme,
             );
+            if interactive {
+                btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx));
+            }
+            bar = bar.child(btn);
         }
     }
 
     let punc_on = s.engine.punctuation_enabled;
     let num_on = s.engine.numbers_enabled;
 
+    let mut punc_btn = mode_button(
+        "mod-punctuation".to_owned(),
+        "punctuation",
+        punc_on,
+        interactive,
+        None,
+        Some(icon_punctuation(14.0, if punc_on { theme.accent } else { theme.text_muted })),
+        theme,
+    );
+    let mut num_btn = mode_button(
+        "mod-numbers".to_owned(),
+        "numbers",
+        num_on,
+        interactive,
+        None,
+        Some(icon_numbers(14.0, if num_on { theme.accent } else { theme.text_muted })),
+        theme,
+    );
+    if interactive {
+        punc_btn = punc_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_punctuation(tx));
+        num_btn = num_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_numbers(tx));
+    }
+
     bar.child(el().w(1.0).h(14.0).fill(Color::WHITE.alpha(0.125)))
-        .child(
-            mode_button(
-                "mod-punctuation".to_owned(),
-                "punctuation",
-                punc_on,
-                Some(icon_punctuation(14.0, if punc_on { theme.accent } else { theme.text_muted })),
-                theme,
-            )
-            .on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_punctuation(tx)),
-        )
-        .child(
-            mode_button(
-                "mod-numbers".to_owned(),
-                "numbers",
-                num_on,
-                Some(icon_numbers(14.0, if num_on { theme.accent } else { theme.text_muted })),
-                theme,
-            )
-            .on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_numbers(tx)),
-        )
+        .child(punc_btn)
+        .child(num_btn)
 }
 
 fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
@@ -364,16 +404,12 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     col()
         .key("typing-page")
         .w_full()
-        .h_full()
         .items_center()
-        .pt(56.0)
-        .pb(28.0)
-        .child(mode_bar_view(s, theme))
-        .child(spacer())
+        .pt(40.0)
         .child(
             col()
                 .w(arena_w)
-                .gap(42.0)
+                .gap(60.0)
                 .items_center()
                 .child(hud_row)
                 .child(canvas),
@@ -685,10 +721,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     col()
         .key("results-page")
         .w_full()
-        .h_full()
         .items_center()
-        .pt(36.0)
-        .pb(28.0)
+        .pt(12.0)
         .child(spacer())
         .child(
             col()
