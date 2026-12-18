@@ -1,0 +1,728 @@
+mod chart;
+mod config;
+mod engine;
+mod heatmap;
+mod icons;
+mod palette;
+mod sound;
+mod stats;
+mod theme;
+mod views;
+
+use std::time::Duration;
+
+use rune::{AppSpec, Cx, El, Key, KeyEvent, TextEdit, Tx};
+
+use config::{CaretStyle, Config, PRESET_FONT_SIZES, TestWidth, TextAlign};
+use engine::{Engine, EngineState, TestMode};
+use palette::{CommandItem, build_commands};
+use sound::SoundManager;
+use stats::{StatsSnapshot, StatsStore};
+use theme::{Theme, find_theme, next_theme_id};
+use views::LayoutCache;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Typing,
+    Results,
+    Stats,
+}
+
+pub struct AppState {
+    pub config: Config,
+    pub engine: Engine,
+    pub stats: StatsStore,
+    pub sound: SoundManager,
+    pub commands: Vec<CommandItem>,
+
+    pub page: Page,
+    pub stats_origin: Page,
+    pub palette_open: bool,
+    pub palette_query: TextEdit,
+    pub palette_selected: usize,
+
+    pub layout_cache: LayoutCache,
+    pub window_w: f32,
+
+    pub caret_visible: bool,
+    pub next_blink_at: Option<f64>,
+    pub next_tick_at: Option<f64>,
+    pub fail_restart_at: Option<f64>,
+    pub clear_confirming: bool,
+    pub clear_reset_at: Option<f64>,
+    pub toast_msg: Option<String>,
+    pub toast_clear_at: Option<f64>,
+
+    pub last_result_is_pb: bool,
+    pub last_result_pb_ref: f64,
+    pub chart_hover: Option<usize>,
+    pub heatmap_hover: Option<usize>,
+
+    pub history_filter: &'static str,
+    pub history_limit: usize,
+    pub stats_snapshot: StatsSnapshot,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        let config = Config::load_default();
+        let stats = StatsStore::open_default();
+        let sound = SoundManager::new(config.sound_click.clone(), config.sound_volume);
+        let mut engine = Engine::new(&config.language);
+        engine.set_punctuation(config.punctuation, false);
+        engine.set_numbers(config.numbers, false);
+        engine.min_accuracy = config.min_accuracy;
+        let start_limit = if config.mode == TestMode::Words {
+            config.word_limit
+        } else {
+            config.time_limit
+        };
+        engine.reset(config.mode, start_limit);
+        let window_w = (config.window_width as f32).max(640.0);
+
+        let mut state = Self {
+            config,
+            engine,
+            stats,
+            sound,
+            commands: build_commands(),
+            page: Page::Typing,
+            stats_origin: Page::Typing,
+            palette_open: false,
+            palette_query: TextEdit::new(""),
+            palette_selected: 0,
+            layout_cache: LayoutCache::default(),
+            window_w,
+            caret_visible: true,
+            next_blink_at: None,
+            next_tick_at: None,
+            fail_restart_at: None,
+            clear_confirming: false,
+            clear_reset_at: None,
+            toast_msg: None,
+            toast_clear_at: None,
+            last_result_is_pb: false,
+            last_result_pb_ref: 0.0,
+            chart_hover: None,
+            heatmap_hover: None,
+            history_filter: "all",
+            history_limit: 25,
+            stats_snapshot: StatsSnapshot::default(),
+        };
+        state.refresh_layout();
+        state
+    }
+
+    pub fn theme(&self) -> &'static Theme {
+        find_theme(&self.config.theme_id)
+    }
+
+    pub fn arena_width(&self) -> f32 {
+        (self.window_w - 160.0).min(self.config.test_width.pixels()).max(420.0)
+    }
+
+    pub fn refresh_layout(&mut self) {
+        let arena_w = self.arena_width();
+        let font_size = self.config.effective_font_size();
+        self.layout_cache.ensure(&self.engine, font_size, arena_w);
+    }
+
+    pub fn sync_timers(&mut self, now: f64, tx: &mut Tx) {
+        match self.engine.state {
+            EngineState::Idle if self.page == Page::Typing && !self.palette_open => {
+                let due = self.next_blink_at.unwrap_or(now + 0.53);
+                self.next_blink_at = Some(due);
+                self.next_tick_at = None;
+                self.fail_restart_at = None;
+                tx.wake_at(due);
+            }
+            EngineState::Running if self.page == Page::Typing => {
+                self.caret_visible = true;
+                self.next_blink_at = None;
+                self.fail_restart_at = None;
+                let delay = self.engine.next_timer_delay();
+                let due = now + delay.as_secs_f64();
+                self.next_tick_at = Some(due);
+                tx.wake_after(delay);
+            }
+            EngineState::Failed if self.page == Page::Typing => {
+                self.caret_visible = false;
+                self.next_blink_at = None;
+                self.next_tick_at = None;
+                if self.fail_restart_at.is_none() {
+                    self.fail_restart_at = Some(now + 1.5);
+                }
+                if let Some(due) = self.fail_restart_at {
+                    tx.wake_at(due);
+                }
+            }
+            _ => {
+                self.next_blink_at = None;
+                self.next_tick_at = None;
+                if self.engine.state != EngineState::Failed {
+                    self.fail_restart_at = None;
+                }
+            }
+        }
+        if let Some(due) = self.clear_reset_at {
+            tx.wake_at(due);
+        }
+        if let Some(due) = self.toast_clear_at {
+            tx.wake_at(due);
+        }
+    }
+
+    pub fn on_engine_state_transition(&mut self, tx: &mut Tx) {
+        match self.engine.state {
+            EngineState::Idle => {
+                self.caret_visible = true;
+                self.fail_restart_at = None;
+                self.next_blink_at = Some(tx.clock() + 0.53);
+                self.next_tick_at = None;
+            }
+            EngineState::Running => {
+                self.caret_visible = true;
+                self.next_blink_at = None;
+                self.fail_restart_at = None;
+            }
+            EngineState::Failed => {
+                self.caret_visible = false;
+                self.next_blink_at = None;
+                self.next_tick_at = None;
+                self.fail_restart_at = Some(tx.clock() + 1.5);
+            }
+            EngineState::Completed => {
+                self.caret_visible = false;
+                self.next_blink_at = None;
+                self.next_tick_at = None;
+                self.fail_restart_at = None;
+                self.show_results();
+            }
+        }
+        self.sync_timers(tx.clock(), tx);
+    }
+
+    fn show_results(&mut self) {
+        self.last_result_is_pb = false;
+        self.last_result_pb_ref = 0.0;
+        if !self.engine.is_practice {
+            self.last_result_pb_ref = self.stats.get_best_wpm_for(
+                self.engine.mode.as_str(),
+                self.engine.mode_limit,
+                self.engine.language,
+                self.engine.punctuation_enabled,
+                self.engine.numbers_enabled,
+            );
+            self.last_result_is_pb = self.stats.record_result(&self.engine);
+        }
+        self.chart_hover = None;
+        self.page = Page::Results;
+    }
+
+    pub fn restart_test(&mut self, tx: &mut Tx) {
+        let limit = if self.config.mode == TestMode::Words {
+            self.config.word_limit
+        } else {
+            self.config.time_limit
+        };
+        self.engine.reset(self.config.mode, limit);
+        self.page = Page::Typing;
+        self.refresh_layout();
+        self.on_engine_state_transition(tx);
+        tx.blur();
+    }
+
+    pub fn repeat_test(&mut self, tx: &mut Tx) {
+        self.engine.repeat();
+        self.page = Page::Typing;
+        self.refresh_layout();
+        self.on_engine_state_transition(tx);
+        tx.blur();
+    }
+
+    pub fn practice_errors(&mut self, tx: &mut Tx) {
+        let errors = self.engine.error_words();
+        if !errors.is_empty() {
+            self.engine.start_practice_words(errors);
+            self.page = Page::Typing;
+            self.refresh_layout();
+            self.on_engine_state_transition(tx);
+            tx.blur();
+        }
+    }
+
+    pub fn show_stats(&mut self, tx: &mut Tx) {
+        self.stats_origin = if self.page == Page::Results {
+            Page::Results
+        } else {
+            Page::Typing
+        };
+        if self.engine.state == EngineState::Running {
+            self.engine.pause();
+        }
+        self.page = Page::Stats;
+        self.heatmap_hover = None;
+        self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+        self.sync_timers(tx.clock(), tx);
+        tx.blur();
+    }
+
+    pub fn close_stats(&mut self, tx: &mut Tx) {
+        if self.stats_origin == Page::Results {
+            self.restart_test(tx);
+        } else {
+            self.page = Page::Typing;
+            if self.engine.state == EngineState::Running {
+                self.engine.resume();
+            }
+            self.sync_timers(tx.clock(), tx);
+        }
+        self.stats_origin = Page::Typing;
+    }
+
+    pub fn set_history_filter(&mut self, mode: &'static str) {
+        self.history_filter = mode;
+        self.history_limit = 25;
+        self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+    }
+
+    pub fn load_more_history(&mut self) {
+        self.history_limit += 25;
+        self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+    }
+
+    pub fn export_csv(&mut self, tx: &mut Tx) {
+        let msg = match self.stats.export_csv() {
+            Ok((path, count)) => format!("✓ Exported {count} tests to {}", path.display()),
+            Err(_) => "Failed to export CSV".to_owned(),
+        };
+        self.toast_msg = Some(msg);
+        let due = tx.clock() + 4.0;
+        self.toast_clear_at = Some(due);
+        tx.wake_at(due);
+    }
+
+    pub fn click_clear_history(&mut self, tx: &mut Tx) {
+        if !self.clear_confirming {
+            self.clear_confirming = true;
+            let due = tx.clock() + 3.0;
+            self.clear_reset_at = Some(due);
+            tx.wake_at(due);
+        } else {
+            self.clear_confirming = false;
+            self.clear_reset_at = None;
+            self.stats.clear_history();
+            self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+            self.toast_msg = Some("History cleared".to_owned());
+            let due = tx.clock() + 4.0;
+            self.toast_clear_at = Some(due);
+            tx.wake_at(due);
+        }
+    }
+
+    pub fn open_palette(&mut self, tx: &mut Tx) {
+        self.palette_open = true;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        tx.focus("palette-query", false);
+    }
+
+    pub fn close_palette(&mut self, tx: &mut Tx) {
+        if !self.palette_open {
+            return;
+        }
+        self.palette_open = false;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        tx.blur();
+        self.sync_timers(tx.clock(), tx);
+    }
+
+    pub fn set_mode(&mut self, mode: TestMode, tx: &mut Tx) {
+        self.config.mode = mode;
+        self.config.save();
+        self.restart_test(tx);
+    }
+
+    pub fn set_word_limit(&mut self, limit: usize, tx: &mut Tx) {
+        self.config.mode = TestMode::Words;
+        self.config.word_limit = limit;
+        self.config.save();
+        self.restart_test(tx);
+    }
+
+    pub fn set_time_limit(&mut self, limit: usize, tx: &mut Tx) {
+        self.config.mode = TestMode::Time;
+        self.config.time_limit = limit;
+        self.config.save();
+        self.restart_test(tx);
+    }
+
+    pub fn toggle_punctuation(&mut self, tx: &mut Tx) {
+        let next = !self.engine.punctuation_enabled;
+        self.engine.set_punctuation(next, false);
+        self.config.punctuation = next;
+        self.config.save();
+        self.restart_test(tx);
+    }
+
+    pub fn toggle_numbers(&mut self, tx: &mut Tx) {
+        let next = !self.engine.numbers_enabled;
+        self.engine.set_numbers(next, false);
+        self.config.numbers = next;
+        self.config.save();
+        self.restart_test(tx);
+    }
+
+    pub fn set_language(&mut self, lang: &str, tx: &mut Tx) {
+        self.engine.change_language(lang, false);
+        self.config.language = self.engine.language.to_owned();
+        self.config.save();
+        self.restart_test(tx);
+    }
+
+    pub fn set_min_accuracy(&mut self, acc: u32, tx: &mut Tx) {
+        self.engine.min_accuracy = acc;
+        self.config.min_accuracy = acc;
+        self.config.save();
+        self.restart_test(tx);
+    }
+
+    pub fn set_theme(&mut self, id: &str) {
+        let theme = find_theme(id);
+        if self.config.theme_id == theme.id {
+            return;
+        }
+        self.config.theme_id = theme.id.to_owned();
+        self.config.save();
+    }
+
+    pub fn next_theme(&mut self) {
+        let next = next_theme_id(&self.config.theme_id);
+        self.set_theme(next);
+    }
+
+    pub fn set_smooth_caret(&mut self, enabled: bool) {
+        self.config.smooth_caret = enabled;
+        self.config.save();
+    }
+
+    pub fn set_caret_style(&mut self, style: CaretStyle) {
+        self.config.caret_style = style;
+        self.config.save();
+    }
+
+    pub fn set_font_size(&mut self, size: u32) {
+        self.config.font_size = size;
+        self.config.save();
+        self.refresh_layout();
+    }
+
+    pub fn increase_font_size(&mut self) {
+        let cur = self.config.effective_font_size();
+        if let Some(&next) = PRESET_FONT_SIZES.iter().find(|&&sz| sz > cur) {
+            self.set_font_size(next);
+        }
+    }
+
+    pub fn decrease_font_size(&mut self) {
+        let cur = self.config.effective_font_size();
+        if let Some(&prev) = PRESET_FONT_SIZES.iter().rev().find(|&&sz| sz < cur) {
+            self.set_font_size(prev);
+        }
+    }
+
+    pub fn set_text_align(&mut self, align: TextAlign) {
+        self.config.text_align = align;
+        self.config.save();
+    }
+
+    pub fn set_test_width(&mut self, width: TestWidth) {
+        self.config.test_width = width;
+        self.config.save();
+        self.refresh_layout();
+    }
+
+    pub fn set_sound_pack(&mut self, pack: &str) {
+        self.sound.set_pack(pack);
+        self.config.sound_click = pack.to_owned();
+        self.config.save();
+        if pack != "off" {
+            self.sound.play_click();
+        }
+    }
+
+    pub fn set_sound_volume(&mut self, percent: u32) {
+        let vol = (percent as f64 / 100.0).clamp(0.0, 1.0);
+        self.sound.set_volume(vol);
+        self.config.sound_volume = vol;
+        self.config.save();
+        self.sound.play_click();
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    views::app_view(s, cx.window_size())
+}
+
+fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+
+    if let Some(due) = s.clear_reset_at
+        && now >= due
+    {
+        s.clear_confirming = false;
+        s.clear_reset_at = None;
+        changed = true;
+    }
+
+    if let Some(due) = s.toast_clear_at
+        && now >= due
+    {
+        s.toast_msg = None;
+        s.toast_clear_at = None;
+        changed = true;
+    }
+
+    if let Some(due) = s.fail_restart_at
+        && now >= due
+        && s.engine.state == EngineState::Failed
+    {
+        s.fail_restart_at = None;
+        s.restart_test(tx);
+        return true;
+    }
+
+    if s.page == Page::Typing && !s.palette_open {
+        if s.engine.state == EngineState::Idle {
+            if let Some(due) = s.next_blink_at {
+                if now >= due {
+                    s.caret_visible = !s.caret_visible;
+                    s.next_blink_at = Some(now + 0.53);
+                    tx.wake_after(Duration::from_millis(530));
+                    changed = true;
+                } else {
+                    tx.wake_at(due);
+                }
+            } else {
+                let due = now + 0.53;
+                s.next_blink_at = Some(due);
+                tx.wake_at(due);
+            }
+        } else if s.engine.state == EngineState::Running {
+            let state_changed = s.engine.tick();
+            if state_changed {
+                s.on_engine_state_transition(tx);
+                return true;
+            }
+            s.refresh_layout();
+            let delay = s.engine.next_timer_delay();
+            s.next_tick_at = Some(now + delay.as_secs_f64());
+            tx.wake_after(delay);
+            changed = true;
+        }
+    }
+
+    changed
+}
+
+fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.mods.alt || ev.mods.logo {
+        return false;
+    }
+
+    if ev.key == Key::Tab && ev.mods.shift && !s.palette_open {
+        s.next_theme();
+        return true;
+    }
+
+    if (ev.key == Key::Tab && !ev.mods.ctrl && !ev.mods.shift) || ev.is_command('k') {
+        if s.palette_open {
+            s.close_palette(tx);
+        } else {
+            s.open_palette(tx);
+        }
+        return true;
+    }
+
+    if s.palette_open {
+        if ev.key == Key::Escape {
+            s.close_palette(tx);
+            return true;
+        }
+        return false;
+    }
+
+    if ev.mods.ctrl {
+        match &ev.key {
+            Key::Command('=') | Key::Command('+') => {
+                s.increase_font_size();
+                return true;
+            }
+            Key::Command('-') | Key::Command('_') => {
+                s.decrease_font_size();
+                return true;
+            }
+            Key::Command('0') => {
+                s.set_font_size(0);
+                return true;
+            }
+            _ => {}
+        }
+    }
+
+    if s.page == Page::Stats {
+        if ev.key == Key::Escape {
+            s.close_stats(tx);
+            return true;
+        }
+        return false;
+    }
+
+    if s.page == Page::Results {
+        return match &ev.key {
+            Key::Enter => {
+                s.repeat_test(tx);
+                true
+            }
+            Key::Escape => {
+                s.restart_test(tx);
+                true
+            }
+            Key::Text(t) if t.eq_ignore_ascii_case("s") => {
+                s.show_stats(tx);
+                true
+            }
+            Key::Text(t) if t.eq_ignore_ascii_case("p") => {
+                s.practice_errors(tx);
+                true
+            }
+            _ => false,
+        };
+    }
+
+    if s.engine.state == EngineState::Failed {
+        return match &ev.key {
+            Key::Enter => {
+                s.repeat_test(tx);
+                true
+            }
+            Key::Escape => {
+                s.restart_test(tx);
+                true
+            }
+            Key::Text(t) if t == " " => {
+                s.restart_test(tx);
+                true
+            }
+            _ => true,
+        };
+    }
+
+    if ev.key == Key::Escape {
+        s.restart_test(tx);
+        return true;
+    }
+
+    if ev.key == Key::Backspace {
+        let changed = s.engine.handle_backspace(ev.mods.ctrl);
+        s.sound.play_click();
+        s.refresh_layout();
+        if changed {
+            s.on_engine_state_transition(tx);
+        }
+        return true;
+    }
+
+    if ev.mods.ctrl {
+        return false;
+    }
+
+    if let Key::Text(ref txt) = ev.key {
+        let mut handled = false;
+        let mut changed = false;
+        for c in txt.chars() {
+            if c >= ' ' && c != '\x7f' {
+                if s.engine.handle_key(c) {
+                    changed = true;
+                }
+                handled = true;
+            }
+        }
+        if handled {
+            s.sound.play_click();
+            s.refresh_layout();
+            if changed {
+                s.on_engine_state_transition(tx);
+            } else {
+                s.sync_timers(tx.clock(), tx);
+            }
+            return true;
+        }
+    }
+
+    false
+}
+
+fn scene_results(s: &mut AppState) {
+    s.engine.reset(TestMode::Words, 10);
+    let t0 = std::time::Instant::now();
+    for i in 0..s.engine.words.len() {
+        let word = s.engine.words[i].text.to_string();
+        let step_ms = (i as u64) * 520;
+        for (j, c) in word.chars().enumerate() {
+            let ch = if i == 2 && j == 0 { 'x' } else { c };
+            s.engine.handle_key_at(ch, t0 + Duration::from_millis(step_ms + j as u64 * 70));
+        }
+        if i + 1 < s.engine.words.len() {
+            s.engine.handle_key_at(' ', t0 + Duration::from_millis(step_ms + 420));
+        }
+        s.engine.tick_at(t0 + Duration::from_millis(step_ms + 500));
+    }
+    s.engine.finish_test_at(t0 + Duration::from_millis(5600));
+    s.last_result_is_pb = true;
+    s.last_result_pb_ref = 72.5;
+    s.page = Page::Results;
+}
+
+fn scene_stats(s: &mut AppState) {
+    s.stats_snapshot = s.stats.snapshot("all", 25);
+    s.page = Page::Stats;
+}
+
+fn scene_palette(s: &mut AppState) {
+    s.palette_open = true;
+    s.palette_query.insert("theme");
+    s.palette_selected = 0;
+}
+
+fn main() {
+    let cfg = Config::load_default();
+    let w = (cfg.window_width as f32).clamp(640.0, 2560.0);
+    let h = (cfg.window_height as f32).clamp(480.0, 1440.0);
+    let spec = AppSpec::<AppState> {
+        title: "pace".into(),
+        size: (w, h),
+        min_size: Some((640.0, 480.0)),
+        init: AppState::new,
+        view,
+        scenes: &[
+            ("typing", |_| {}),
+            ("results", scene_results),
+            ("stats", scene_stats),
+            ("palette", scene_palette),
+        ],
+        fonts: &[],
+        families: ("Inter", "ui-monospace"),
+        setup: None,
+        poll: Some(poll),
+        on_key: Some(on_key),
+    };
+    rune::run(spec);
+}
