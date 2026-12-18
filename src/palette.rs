@@ -471,7 +471,7 @@ pub fn palette_view(s: &AppState) -> El {
     let mut card = col()
         .key("palette-card")
         .w(580.0)
-        .radius(10.0)
+        .radius(12.0)
         .fill(t.surface)
         .border(1.0, t.border)
         .shadow(20.0, 45.0, Color::BLACK.alpha(0.55))
