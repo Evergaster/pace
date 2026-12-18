@@ -27,10 +27,10 @@ pub fn icon_clock(size: f32, color: Color) -> El {
 
 pub fn icon_punctuation(size: f32, color: Color) -> El {
     let shape = Shape::new()
-        .fill_svg("M11 4a1.25 1.25 0 0 1 2 0v7a1.25 1.25 0 0 1-2 0V4Z", color)
-        .fill_svg("M12 13.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z", color)
-        .fill_svg("M6 7.5c0-1.5 1-2.5 2.5-2.5v2c-.5 0-1 .2-1 .5s.2.5.5.5h.5v2.5H6v-3Z", color)
-        .fill_svg("M16 7.5c0-1.5 1-2.5 2.5-2.5v2c-.5 0-1 .2-1 .5s.2.5.5.5h.5v2.5h-2.5v-3Z", color)
+        .fill_svg("M11 5.75a1.25 1.25 0 0 1 2 0v7a1.25 1.25 0 0 1-2 0v-7Z", color)
+        .fill_svg("M12 15.25a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z", color)
+        .fill_svg("M6 9.25c0-1.5 1-2.5 2.5-2.5v2c-.5 0-1 .2-1 .5s.2.5.5.5h.5v2.5H6v-3Z", color)
+        .fill_svg("M16 9.25c0-1.5 1-2.5 2.5-2.5v2c-.5 0-1 .2-1 .5s.2.5.5.5h.5v2.5h-2.5v-3Z", color)
         .view_box(24.0, 24.0);
     el().size(size, size).shape(shape)
 }

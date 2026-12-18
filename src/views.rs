@@ -20,25 +20,13 @@ use crate::{AppState, Page};
 
 const MONO_FAMILY: Family = Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
 const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
-const EASE_EXIT: Easing = Easing::cubic(0.4, 0.0, 1.0, 1.0);
 const CARET_SPRING: Spring = Spring::new(0.075, 0.0);
 const SCROLL_SPRING: Spring = Spring::new(0.16, 0.0);
-
-fn results_enter(delay: f32) -> impl FnOnce(El) -> El {
-    move |e: El| {
-        e.transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
-            .transition_opacity_motion(
-                Curve::tween(0.22, EASE_OUT),
-                Curve::tween(0.14, EASE_EXIT),
-            )
-            .enter_delay(delay)
-    }
-}
 
 fn tactile(e: El) -> El {
     e.press_scale(0.96).press_motion(
         Curve::tween(0.08, EASE_OUT),
-        Curve::tween(0.16, EASE_OUT),
+        Curve::tween(0.14, EASE_OUT),
     )
 }
 
@@ -196,6 +184,7 @@ pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
         .w_full()
         .h_full()
         .fill(t.bg)
+        .instant_entrances()
         .child(body);
 
     if s.palette_open {
@@ -225,9 +214,7 @@ fn mode_button(
         .items_center()
         .cursor(if interactive { Cursor::Pointer } else { Cursor::Default });
     if interactive {
-        b = tactile(b)
-            .hover(Color::WHITE.alpha(0.04))
-            .hover_motion(Curve::tween(0.12, EASE_OUT), Curve::tween(0.15, EASE_OUT));
+        b = b.hover(Color::WHITE.alpha(0.05));
     }
     if let Some(w) = fixed_w {
         b = b.w(w).px(0.0).justify_center();
@@ -281,7 +268,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         .fill(Color::BLACK.alpha(0.25))
         .border(1.0, Color::WHITE.alpha(0.082))
         .opacity(if interactive { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.20, EASE_OUT))
+        .opacity_motion(Curve::tween(0.18, EASE_OUT))
         .child(words_btn)
         .child(time_btn)
         .child(el().w(1.0).h(14.0).fill(Color::WHITE.alpha(0.125)));
@@ -374,30 +361,26 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     };
 
     let hud_el = if is_idle {
-        tactile(
-            row()
-                .key("language-badge")
-                .px(10.0)
-                .py(4.0)
-                .gap(8.0)
-                .radius(6.0)
-                .items_center()
-                .opacity(0.65)
-                .opacity_motion(Curve::tween(0.15, EASE_OUT))
-                .hover(Color::WHITE.alpha(0.05))
-                .hover_motion(Curve::tween(0.12, EASE_OUT), Curve::tween(0.15, EASE_OUT))
-                .cursor(Cursor::Pointer)
-                .child(icon_globe(15.0, theme.text_muted))
-                .child(
-                    text(format_language_label(s.engine.language))
-                        .font(TextStyle::new(14.0, 400.0))
-                        .color(theme.text_muted),
-                ),
-        )
-        .on_press(|s: &mut AppState, tx: &mut Tx| {
-            let next = crate::engine::next_language(s.engine.language);
-            s.set_language(next, tx);
-        })
+        row()
+            .key("language-badge")
+            .px(10.0)
+            .py(4.0)
+            .gap(8.0)
+            .radius(6.0)
+            .items_center()
+            .opacity(0.75)
+            .hover(Color::WHITE.alpha(0.05))
+            .cursor(Cursor::Pointer)
+            .child(icon_globe(15.0, theme.text_subtle))
+            .child(
+                text(format_language_label(s.engine.language))
+                    .font(TextStyle::new(14.0, 400.0))
+                    .color(theme.text_subtle),
+            )
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
+                let next = crate::engine::next_language(s.engine.language);
+                s.set_language(next, tx);
+            })
     } else {
         let (hud_str, color) = if is_failed {
             let acc = s.engine.accuracy();
@@ -445,7 +428,7 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .gap(20.0)
         .items_center()
         .opacity(if is_idle { 0.65 } else { 0.25 })
-        .opacity_motion(Curve::tween(0.20, EASE_OUT))
+        .opacity_motion(Curve::tween(0.18, EASE_OUT))
         .child(key_hint("tab", "command palette", theme))
         .child(key_hint("shift+tab", "next theme", theme))
         .child(key_hint("esc", "restart", theme));
@@ -889,7 +872,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         .w_full()
                         .gap(32.0)
                         .items_start()
-                        .child(results_enter(0.0)(
+                        .child(
                             col()
                                 .key("results-hero")
                                 .w(150.0)
@@ -904,8 +887,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                         .child(text("acc").font(TextStyle::new(22.0, 500.0)).color(theme.text_muted.alpha(0.7)))
                                         .child(text(format!("{acc}%")).font(TextStyle::new(60.0, 800.0).lh(64.0).features("'tnum' 1")).color(theme.accent)),
                                 ),
-                        ))
-                        .child(results_enter(0.045)(
+                        )
+                        .child(
                             result_chart_view(
                                 s.engine.timeline(),
                                 pb_ref,
@@ -914,9 +897,9 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                 theme,
                             )
                             .key("results-chart"),
-                        )),
+                        ),
                 )
-                .child(results_enter(0.085)(
+                .child(
                     row()
                         .key("results-secondary")
                         .w_full()
@@ -924,8 +907,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         .items_start()
                         .child(type_box)
                         .child(secondary_row),
-                ))
-                .child(results_enter(0.12)(actions.key("results-actions"))),
+                )
+                .child(actions.key("results-actions")),
         )
         .child(spacer())
         .child(footer)
@@ -979,7 +962,6 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     .radius(6.0)
                     .cursor(Cursor::Pointer)
                     .hover(theme.surface)
-                    .hover_motion(Curve::tween(0.12, EASE_OUT), Curve::tween(0.15, EASE_OUT))
                     .child(text("← Back (esc)").font(TextStyle::new(14.0, 500.0)).color(theme.text_subtle)),
             )
             .on_press(|s: &mut AppState, tx: &mut Tx| s.close_stats(tx)),
@@ -998,7 +980,6 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .radius(6.0)
                             .fill(theme.surface)
                             .hover(theme.sub_surface)
-                            .hover_motion(Curve::tween(0.12, EASE_OUT), Curve::tween(0.15, EASE_OUT))
                             .cursor(Cursor::Pointer)
                             .child(text("Export CSV").font(TextStyle::new(12.0, 600.0)).color(theme.text)),
                     )
@@ -1013,7 +994,6 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .radius(6.0)
                             .fill(if s.clear_confirming { theme.error.alpha(0.2) } else { theme.surface })
                             .hover(theme.sub_surface)
-                            .hover_motion(Curve::tween(0.12, EASE_OUT), Curve::tween(0.15, EASE_OUT))
                             .cursor(Cursor::Pointer)
                             .child(
                                 text(if s.clear_confirming { "Confirm Clear?" } else { "Clear History" })
@@ -1077,16 +1057,19 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .child(el().w(160.0).child(text("lifetime avg").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)))
                 .child(el().w(180.0).child(text("recent form (last 10)").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle))),
         );
-    for (lbl, best, avg, rec) in mom_rows {
+    for (idx, (lbl, best, avg, rec)) in mom_rows.iter().enumerate() {
+        let mut r = row()
+            .w_full()
+            .py(8.0)
+            .gap(16.0);
+        if idx + 1 < mom_rows.len() {
+            r = r.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.04));
+        }
         mom_box = mom_box.child(
-            row()
-                .w_full()
-                .py(6.0)
-                .gap(16.0)
-                .child(el().grow(1.0).child(text(lbl).font(TextStyle::new(14.0, 500.0)).color(theme.text)))
-                .child(el().w(160.0).child(text(best).font(TextStyle::new(16.0, 800.0).features("'tnum' 1")).color(theme.accent)))
-                .child(el().w(160.0).child(text(avg).font(TextStyle::new(15.0, 500.0).features("'tnum' 1")).color(theme.text_subtle)))
-                .child(el().w(180.0).child(text(rec).font(TextStyle::new(16.0, 700.0).features("'tnum' 1")).color(theme.text))),
+            r.child(el().grow(1.0).child(text(*lbl).font(TextStyle::new(14.0, 500.0)).color(theme.text)))
+                .child(el().w(160.0).child(text(best.clone()).font(TextStyle::new(16.0, 800.0).features("'tnum' 1")).color(theme.accent)))
+                .child(el().w(160.0).child(text(avg.clone()).font(TextStyle::new(15.0, 500.0).features("'tnum' 1")).color(theme.text_subtle)))
+                .child(el().w(180.0).child(text(rec.clone()).font(TextStyle::new(16.0, 700.0).features("'tnum' 1")).color(theme.text))),
         );
     }
 
@@ -1141,22 +1124,19 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         let active = s.history_filter == mode;
         let m = mode;
         filter_capsule = filter_capsule.child(
-            tactile(
-                row()
-                    .key(format!("hist-filter-{mode}"))
-                    .px(10.0)
-                    .py(3.0)
-                    .radius(4.0)
-                    .opacity(if active { 1.0 } else { 0.6 })
-                    .opacity_motion(Curve::tween(0.14, EASE_OUT))
-                    .cursor(Cursor::Pointer)
-                    .child(
-                        text(mode)
-                            .font(TextStyle::new(12.0, if active { 700.0 } else { 500.0 }))
-                            .color(if active { theme.accent } else { theme.text }),
-                    ),
-            )
-            .on_press(move |s: &mut AppState, _tx: &mut Tx| s.set_history_filter(m)),
+            row()
+                .key(format!("hist-filter-{mode}"))
+                .px(10.0)
+                .py(3.0)
+                .radius(4.0)
+                .opacity(if active { 1.0 } else { 0.6 })
+                .cursor(Cursor::Pointer)
+                .child(
+                    text(mode)
+                        .font(TextStyle::new(12.0, if active { 700.0 } else { 500.0 }))
+                        .color(if active { theme.accent } else { theme.text }),
+                )
+                .on_press(move |s: &mut AppState, _tx: &mut Tx| s.set_history_filter(m)),
         );
     }
 
@@ -1239,7 +1219,6 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .border(1.0, Color::WHITE.alpha(0.08))
                             .hover(Color::WHITE.alpha(0.08))
                             .hover_border(Color::WHITE.alpha(0.16))
-                            .hover_motion(Curve::tween(0.12, EASE_OUT), Curve::tween(0.15, EASE_OUT))
                             .cursor(Cursor::Pointer)
                             .child(text(label).font(TextStyle::new(13.0, 600.0)).color(theme.text)),
                     )
@@ -1261,11 +1240,6 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         page = page.child(
             el().key("stats-toast")
                 .pt(8.0)
-                .transition(Transition::offset(0.0, -8.0).combined(Transition::opacity()))
-                .transition_opacity_motion(
-                    Curve::tween(0.20, EASE_OUT),
-                    Curve::tween(0.14, EASE_EXIT),
-                )
                 .child(
                     text(msg.clone())
                         .font(TextStyle::new(12.5, 500.0))
@@ -1371,8 +1345,7 @@ fn action_btn(key: &'static str, icon: El, disabled: bool) -> El {
     if !disabled {
         btn = tactile(btn)
             .hover(Color::WHITE.alpha(0.08))
-            .hover_border(Color::WHITE.alpha(0.16))
-            .hover_motion(Curve::tween(0.12, EASE_OUT), Curve::tween(0.15, EASE_OUT));
+            .hover_border(Color::WHITE.alpha(0.16));
     }
     btn
 }
