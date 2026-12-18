@@ -1,0 +1,1168 @@
+use rune::tok::TextStyle;
+use rune::{
+    Color, Cursor, El, Family, ScrollSpec, Span, Spring, Tx, col, el, rich, row, spacer, text,
+};
+
+use std::borrow::Cow;
+
+use crate::chart::result_chart_view;
+use crate::config::{CaretStyle, TextAlign};
+use crate::engine::{Engine, EngineState, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
+use crate::heatmap::heatmap_view;
+use crate::icons::{
+    icon_alert_circle, icon_arrow_right, icon_chart, icon_clock, icon_globe, icon_numbers,
+    icon_punctuation, icon_rotate_cw, icon_type,
+};
+use crate::stats::format_local_short;
+use crate::theme::Theme;
+use crate::{AppState, Page};
+
+const MONO_FAMILY: Family = Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
+const CARET_SPRING: Spring = Spring::new(0.14, 0.0);
+const SCROLL_SPRING: Spring = Spring::new(0.22, 0.0);
+
+#[derive(Clone, Debug)]
+pub struct CanvasLine {
+    pub start_word: usize,
+    pub end_word: usize,
+    pub width: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LayoutCache {
+    layout_version: u64,
+    available_width: f32,
+    font_size: u32,
+    pub lines: Vec<CanvasLine>,
+    pub word_to_line: Vec<usize>,
+    pub max_line_w: f32,
+    pub char_width: f32,
+    pub line_height: f32,
+    pub line_spacing: f32,
+    pub line_pitch: f32,
+}
+
+impl LayoutCache {
+    pub fn matches(&self, engine: &Engine, font_size: u32, container_w: f32) -> bool {
+        let char_width = font_size as f32 * 0.60;
+        let buffer = char_width * 2.5;
+        let avail = (container_w - 8.0 - buffer).max(char_width * 4.0);
+        self.layout_version == engine.layout_version
+            && (self.available_width - avail).abs() < 1.0
+            && self.font_size == font_size
+            && self.word_to_line.len() == engine.words.len()
+            && !self.lines.is_empty()
+    }
+
+    pub fn ensure(&mut self, engine: &Engine, font_size: u32, container_w: f32) {
+        let fs = font_size as f32;
+        let char_width = fs * 0.60;
+        let line_height = (fs * 1.28).round();
+        let line_spacing = (line_height * 0.26).round();
+        let line_pitch = line_height + line_spacing;
+
+        let buffer = char_width * 2.5;
+        let avail = (container_w - 8.0 - buffer).max(char_width * 4.0);
+
+        if self.layout_version == engine.layout_version
+            && (self.available_width - avail).abs() < 1.0
+            && self.font_size == font_size
+            && self.word_to_line.len() == engine.words.len()
+            && !self.lines.is_empty()
+        {
+            return;
+        }
+
+        self.layout_version = engine.layout_version;
+        self.available_width = avail;
+        self.font_size = font_size;
+        self.char_width = char_width;
+        self.line_height = line_height;
+        self.line_spacing = line_spacing;
+        self.line_pitch = line_pitch;
+
+        self.lines.clear();
+        self.word_to_line.clear();
+        self.word_to_line.resize(engine.words.len(), 0);
+        self.max_line_w = 0.0;
+
+        let mut line_idx = 0usize;
+        let mut line_start = 0usize;
+        let mut cur_w = 0.0_f32;
+
+        for (i, w) in engine.words.iter().enumerate() {
+            let ww = w.text_char_count() as f32 * char_width;
+            if i == line_start {
+                cur_w = ww;
+                self.word_to_line[i] = line_idx;
+            } else {
+                let needed = char_width + ww;
+                if cur_w + needed <= avail {
+                    cur_w += needed;
+                    self.word_to_line[i] = line_idx;
+                } else {
+                    self.lines.push(CanvasLine {
+                        start_word: line_start,
+                        end_word: i - 1,
+                        width: cur_w,
+                    });
+                    self.max_line_w = self.max_line_w.max(cur_w);
+                    line_idx += 1;
+                    line_start = i;
+                    cur_w = ww;
+                    self.word_to_line[i] = line_idx;
+                }
+            }
+        }
+        if line_start < engine.words.len() {
+            self.lines.push(CanvasLine {
+                start_word: line_start,
+                end_word: engine.words.len() - 1,
+                width: cur_w,
+            });
+            self.max_line_w = self.max_line_w.max(cur_w);
+        }
+    }
+
+    pub fn line_x(&self, line: &CanvasLine, align: TextAlign, effective_margin: f32) -> f32 {
+        let diff = self.max_line_w - line.width;
+        match align {
+            TextAlign::Center if diff > 0.0 => (effective_margin + diff / 2.0).floor(),
+            TextAlign::Right if diff > 0.0 => (effective_margin + diff).floor(),
+            _ => effective_margin,
+        }
+    }
+}
+
+pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
+    let t = s.theme();
+    let win_w = window_size.0.max(640.0);
+    let body = match s.page {
+        Page::Typing => typing_page(s, win_w, t),
+        Page::Results => results_page(s, win_w, t),
+        Page::Stats => stats_page(s, win_w, t),
+    };
+
+    let mut root = col()
+        .key("pace-root")
+        .w_full()
+        .h_full()
+        .fill(t.bg)
+        .child(body);
+
+    if s.palette_open {
+        root = root.child(crate::palette::palette_view(s));
+    }
+
+    root
+}
+
+fn mode_button(
+    key: String,
+    label: &str,
+    active: bool,
+    icon: Option<El>,
+    theme: &Theme,
+) -> El {
+    let fg = if active { theme.accent } else { theme.text_muted };
+    let weight = if active { 700.0 } else { 500.0 };
+    let mut b = row()
+        .key(key)
+        .h(28.0)
+        .px(8.0)
+        .gap(5.0)
+        .radius(5.0)
+        .items_center()
+        .cursor(Cursor::Pointer);
+    if let Some(ic) = icon {
+        b = b.child(ic);
+    }
+    b.child(text(label.to_owned()).font(TextStyle::new(14.0, weight)).color(fg))
+}
+
+fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
+    let is_idle = s.engine.state == EngineState::Idle;
+    let words_active = s.engine.mode == TestMode::Words;
+    let time_active = s.engine.mode == TestMode::Time;
+
+    let mut bar = row()
+        .key("mode-capsule")
+        .px(10.0)
+        .py(4.0)
+        .gap(8.0)
+        .radius(8.0)
+        .items_center()
+        .fill(Color::BLACK.alpha(0.25))
+        .border(1.0, Color::WHITE.alpha(0.082))
+        .opacity(if is_idle || s.page == Page::Results { 1.0 } else { 0.0 })
+        .child(
+            mode_button(
+                "mode-words".to_owned(),
+                "words",
+                words_active,
+                Some(icon_type(14.0, if words_active { theme.accent } else { theme.text_muted })),
+                theme,
+            )
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Words, tx)),
+        )
+        .child(
+            mode_button(
+                "mode-time".to_owned(),
+                "time",
+                time_active,
+                Some(icon_clock(14.0, if time_active { theme.accent } else { theme.text_muted })),
+                theme,
+            )
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Time, tx)),
+        )
+        .child(el().w(1.0).h(14.0).fill(Color::WHITE.alpha(0.125)));
+
+    if words_active {
+        for &limit in &WORD_LIMITS {
+            let active = s.config.word_limit == limit;
+            bar = bar.child(
+                mode_button(
+                    format!("word-limit-{limit}"),
+                    &limit.to_string(),
+                    active,
+                    None,
+                    theme,
+                )
+                .on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx)),
+            );
+        }
+    } else {
+        for &limit in &TIME_LIMITS {
+            let active = s.config.time_limit == limit;
+            bar = bar.child(
+                mode_button(
+                    format!("time-limit-{limit}"),
+                    &limit.to_string(),
+                    active,
+                    None,
+                    theme,
+                )
+                .on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx)),
+            );
+        }
+    }
+
+    let punc_on = s.engine.punctuation_enabled;
+    let num_on = s.engine.numbers_enabled;
+
+    bar.child(el().w(1.0).h(14.0).fill(Color::WHITE.alpha(0.125)))
+        .child(
+            mode_button(
+                "mod-punctuation".to_owned(),
+                "punctuation",
+                punc_on,
+                Some(icon_punctuation(14.0, if punc_on { theme.accent } else { theme.text_muted })),
+                theme,
+            )
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_punctuation(tx)),
+        )
+        .child(
+            mode_button(
+                "mod-numbers".to_owned(),
+                "numbers",
+                num_on,
+                Some(icon_numbers(14.0, if num_on { theme.accent } else { theme.text_muted })),
+                theme,
+            )
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_numbers(tx)),
+        )
+}
+
+fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
+    let arena_w = (win_w - 160.0).min(s.config.test_width.pixels()).max(420.0);
+    let font_size = s.config.effective_font_size();
+    let cache: Cow<'_, LayoutCache> = if s.layout_cache.matches(&s.engine, font_size, arena_w) {
+        Cow::Borrowed(&s.layout_cache)
+    } else {
+        let mut fresh = LayoutCache::default();
+        fresh.ensure(&s.engine, font_size, arena_w);
+        Cow::Owned(fresh)
+    };
+    let is_idle = s.engine.state == EngineState::Idle;
+    let is_failed = s.engine.state == EngineState::Failed;
+
+    let remaining_space = arena_w - cache.max_line_w;
+    let effective_margin = if remaining_space > 0.0 && cache.max_line_w > 0.0 {
+        (remaining_space / 2.0).floor().max(4.0)
+    } else {
+        4.0
+    };
+
+    let hud_el = if is_idle {
+        row()
+            .key("language-badge")
+            .gap(8.0)
+            .items_center()
+            .opacity(0.7)
+            .cursor(Cursor::Pointer)
+            .child(icon_globe(15.0, theme.text_muted))
+            .child(
+                text(format_language_label(s.engine.language))
+                    .font(TextStyle::new(14.0, 400.0))
+                    .color(theme.text_muted),
+            )
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
+                let next = crate::engine::next_language(s.engine.language);
+                s.set_language(next, tx);
+            })
+    } else {
+        let (hud_str, color) = if is_failed {
+            let acc = s.engine.accuracy();
+            let acc_str = if acc == acc.floor() {
+                format!("{}%", acc as i32)
+            } else {
+                let mut r = (acc * 10.0).round() / 10.0;
+                if r >= s.engine.min_accuracy as f64 {
+                    r = s.engine.min_accuracy as f64 - 0.1;
+                }
+                format!("{r:.1}%")
+            };
+            (
+                format!("test failed ({acc_str} < {}%)", s.engine.min_accuracy),
+                theme.error,
+            )
+        } else if s.engine.mode == TestMode::Words {
+            (
+                format!("{}/{}", s.engine.current_word_index, s.engine.mode_limit),
+                theme.accent,
+            )
+        } else {
+            let rem = s.engine.remaining_seconds().ceil().max(0.0) as i32;
+            (rem.to_string(), theme.accent)
+        };
+        row().w_full().pl(effective_margin).child(
+            text(hud_str)
+                .font(TextStyle::new(28.0, 700.0).features("'tnum' 1"))
+                .color(color),
+        )
+    };
+
+    let hud_row = row()
+        .key("hud-row")
+        .w(arena_w)
+        .h(36.0)
+        .items_center()
+        .justify_center()
+        .child(hud_el);
+
+    let canvas = typing_canvas(s, &cache, arena_w, effective_margin, theme);
+
+    let footer = row()
+        .key("typing-footer")
+        .gap(20.0)
+        .items_center()
+        .opacity(if is_idle { 0.65 } else { 0.25 })
+        .child(key_hint("tab", "command palette", theme))
+        .child(key_hint("shift+tab", "next theme", theme))
+        .child(key_hint("esc", "restart", theme));
+
+    col()
+        .key("typing-page")
+        .w_full()
+        .h_full()
+        .items_center()
+        .pt(56.0)
+        .pb(28.0)
+        .child(mode_bar_view(s, theme))
+        .child(spacer())
+        .child(
+            col()
+                .w(arena_w)
+                .gap(42.0)
+                .items_center()
+                .child(hud_row)
+                .child(canvas),
+        )
+        .child(spacer())
+        .child(footer)
+}
+
+fn typing_canvas(
+    s: &AppState,
+    cache: &LayoutCache,
+    arena_w: f32,
+    effective_margin: f32,
+    theme: &Theme,
+) -> El {
+    let fs = s.config.effective_font_size() as f32;
+    let line_h = cache.line_height.max(fs * 1.28);
+    let line_spacing = cache.line_spacing.max((line_h * 0.26).round());
+    let line_pitch = cache.line_pitch.max(line_h + line_spacing);
+    let char_w = cache.char_width.max(fs * 0.60);
+    let box_h = 3.0 * line_h + 2.0 * line_spacing;
+
+    let cur_idx = s.engine.current_word_index;
+    let active_line = cache
+        .word_to_line
+        .get(cur_idx)
+        .copied()
+        .unwrap_or_else(|| cache.lines.len().saturating_sub(1));
+    let scroll_y = if active_line <= 1 {
+        0.0
+    } else {
+        (active_line - 1) as f32 * line_pitch
+    };
+
+    let first_visible = active_line.saturating_sub(2);
+    let last_visible = (first_visible + 4).min(cache.lines.len().saturating_sub(1));
+
+    let mono_style = TextStyle::new(fs, 400.0).family(MONO_FAMILY).lh(line_h);
+
+    let mut target_caret_x = effective_margin;
+    let mut target_caret_y = active_line as f32 * line_pitch;
+
+    let mut line_stack = el()
+        .key("canvas-lines")
+        .w(arena_w)
+        .h((cache.lines.len().max(1) as f32) * line_pitch);
+
+    let mut block_char: Option<(char, f32, f32)> = None;
+
+    if !cache.lines.is_empty() {
+        for l_idx in first_visible..=last_visible {
+            let line = &cache.lines[l_idx];
+            let lx = cache.line_x(line, s.config.text_align, effective_margin);
+            let ly = l_idx as f32 * line_pitch;
+
+            let mut content = String::with_capacity(128);
+            let mut spans = Vec::with_capacity(24);
+            let mut char_offset = 0usize;
+
+            for w_idx in line.start_word..=line.end_word {
+                let w = &s.engine.words[w_idx];
+                let w_start = content.len();
+
+                if w_idx < cur_idx {
+                    if w.is_perfect() {
+                        content.push_str(w.text.as_ref());
+                        spans.push(Span::new(w_start, content.len()).color(theme.text));
+                    } else {
+                        let mut typed_chars = w.typed.chars();
+                        for tc in w.text.chars() {
+                            let cs = content.len();
+                            content.push(tc);
+                            let ce = content.len();
+                            let col = if typed_chars.next() == Some(tc) {
+                                theme.text
+                            } else {
+                                theme.error
+                            };
+                            spans.push(Span::new(cs, ce).color(col).underline(theme.error));
+                        }
+                        if w.has_overflow() {
+                            let os = content.len();
+                            content.push_str(w.overflow_str());
+                            spans.push(Span::new(os, content.len()).color(theme.overflow).underline(theme.error));
+                        }
+                    }
+                    if w_idx < line.end_word {
+                        content.push(' ');
+                    }
+                } else if w_idx == cur_idx {
+                    let typed_len = w.typed_char_count();
+                    let mut typed_chars = w.typed.chars();
+                    for (ci, tc) in w.text.chars().enumerate() {
+                        let cs = content.len();
+                        content.push(tc);
+                        let ce = content.len();
+                        if ci < typed_len {
+                            let col = if typed_chars.next() == Some(tc) {
+                                theme.text
+                            } else {
+                                theme.error
+                            };
+                            spans.push(Span::new(cs, ce).color(col));
+                        } else {
+                            if ci == typed_len && s.config.caret_style == CaretStyle::Block {
+                                block_char = Some((tc, lx + (char_offset + ci) as f32 * char_w, ly));
+                            }
+                            spans.push(Span::new(cs, ce).color(theme.text_muted));
+                        }
+                    }
+                    if w.has_overflow() {
+                        let os = content.len();
+                        content.push_str(w.overflow_str());
+                        spans.push(Span::new(os, content.len()).color(theme.overflow));
+                    }
+                    target_caret_x = lx + (char_offset + typed_len) as f32 * char_w;
+                    target_caret_y = ly;
+                    if w_idx < line.end_word {
+                        content.push(' ');
+                    }
+                } else {
+                    content.push_str(w.text.as_ref());
+                    spans.push(Span::new(w_start, content.len()).color(theme.text_muted));
+                    if w_idx < line.end_word {
+                        content.push(' ');
+                    }
+                }
+
+                if w_idx < cur_idx {
+                    char_offset += w.text_char_count().max(w.typed_char_count()) + 1;
+                }
+            }
+
+            let line_el = el()
+                .key(format!("canvas-line-{l_idx}"))
+                .absolute(lx, ly)
+                .child(rich(content, spans).font(mono_style));
+            line_stack = line_stack.child(line_el);
+        }
+    }
+
+    let show_caret = s.caret_visible
+        && !matches!(s.engine.state, EngineState::Completed | EngineState::Failed);
+
+    if show_caret {
+        let (cx, cy, cw, ch) = match s.config.caret_style {
+            CaretStyle::Line => (target_caret_x, target_caret_y + 2.0, 3.0, line_h - 4.0),
+            CaretStyle::Block => (target_caret_x, target_caret_y + 2.0, char_w, line_h - 4.0),
+            CaretStyle::Underline => (target_caret_x, target_caret_y + line_h - 5.0, char_w, 3.0),
+        };
+        let mut caret = el()
+            .key("typing-caret")
+            .size(cw, ch)
+            .radius(3.0)
+            .fill(theme.accent)
+            .absolute(cx, cy);
+        if s.config.smooth_caret && s.engine.state == EngineState::Running {
+            caret = caret.motion(CARET_SPRING);
+        }
+        line_stack = line_stack.child(caret);
+
+        if let Some((ch_glyph, bx, by)) = block_char {
+            line_stack = line_stack.child(
+                el().key("caret-glyph")
+                    .absolute(bx, by)
+                    .child(
+                        text(ch_glyph.to_string())
+                            .font(mono_style)
+                            .color(theme.bg),
+                    ),
+            );
+        }
+    }
+
+    let mut scrolled = line_stack.absolute(0.0, -scroll_y);
+    if s.engine.state == EngineState::Running {
+        scrolled = scrolled.motion(SCROLL_SPRING);
+    }
+
+    el().key("typing-canvas")
+        .w(arena_w)
+        .h(box_h)
+        .clip_rounded(0.0)
+        .child(scrolled)
+}
+
+fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
+    let content_w = (win_w - 64.0).clamp(680.0, 1040.0);
+    let chart_w = (content_w - 182.0).max(460.0);
+
+    let net_wpm = s.engine.net_wpm().round() as i32;
+    let raw_wpm = s.engine.raw_wpm().round() as i32;
+    let acc = s.engine.accuracy().round() as i32;
+    let con = s.engine.consistency().round() as i32;
+    let elapsed = s.engine.elapsed_seconds().round() as i32;
+    let chars = s.engine.character_breakdown();
+    let err_words = s.engine.error_words();
+
+    let lang_label = if s.engine.language == "english_200" {
+        "english".to_owned()
+    } else {
+        format_language_label(s.engine.language)
+    };
+    let mut type_lines = if s.engine.is_practice {
+        format!("practice / {lang_label}")
+    } else if s.engine.mode == TestMode::Words {
+        format!("words {} / {lang_label}", s.engine.mode_limit)
+    } else {
+        format!("time {}s / {lang_label}", s.engine.mode_limit)
+    };
+    if s.engine.punctuation_enabled {
+        type_lines.push_str("\npunctuation");
+    }
+    if s.engine.numbers_enabled {
+        type_lines.push_str("\nnumbers");
+    }
+
+    let mut type_box = col()
+        .w(150.0)
+        .gap(4.0)
+        .child(text("test type").font(TextStyle::new(15.0, 500.0)).color(theme.text_muted.alpha(0.75)))
+        .child(text(type_lines).font(TextStyle::new(16.0, 600.0).lh(22.0)).color(theme.text));
+
+    if s.last_result_is_pb {
+        type_box = type_box.child(
+            row()
+                .mt(4.0)
+                .px(10.0)
+                .py(3.0)
+                .radius(999.0)
+                .fill(theme.accent.alpha(0.12))
+                .border(1.0, theme.accent.alpha(0.32))
+                .child(
+                    text("★ personal best")
+                        .font(TextStyle::new(12.0, 600.0))
+                        .color(theme.accent),
+                ),
+        );
+    }
+
+    let chars_str = format!("{}/{}/{}/{}", chars.correct, chars.incorrect, chars.extra, chars.missed);
+    let mut c_spans = Vec::with_capacity(7);
+    let mut pos = 0usize;
+    for (seg, col) in [
+        (chars.correct.to_string(), theme.text),
+        ("/".to_owned(), theme.text_muted),
+        (chars.incorrect.to_string(), theme.error),
+        ("/".to_owned(), theme.text_muted),
+        (chars.extra.to_string(), theme.overflow),
+        ("/".to_owned(), theme.text_muted),
+        (chars.missed.to_string(), theme.text_subtle),
+    ] {
+        let len = seg.len();
+        c_spans.push(Span::new(pos, pos + len).color(col));
+        pos += len;
+    }
+
+    let secondary_row = row()
+        .w(chart_w)
+        .pl(48.0)
+        .pr(44.0)
+        .justify_between()
+        .child(stat_col("raw", text(raw_wpm.to_string()).font(TextStyle::new(32.0, 700.0).features("'tnum' 1")).color(theme.accent), theme))
+        .child(stat_col("characters", rich(chars_str, c_spans).font(TextStyle::new(24.0, 600.0).features("'tnum' 1")), theme))
+        .child(stat_col("consistency", text(format!("{con}%")).font(TextStyle::new(32.0, 700.0).features("'tnum' 1")).color(theme.accent), theme))
+        .child(stat_col("time", text(format!("{elapsed}s")).font(TextStyle::new(32.0, 700.0).features("'tnum' 1")).color(theme.accent), theme));
+
+    let has_errors = !err_words.is_empty();
+    let actions = row()
+        .gap(12.0)
+        .items_center()
+        .child(
+            action_btn("btn-next", icon_arrow_right(16.0, theme.text_muted), false)
+                .on_press(|s: &mut AppState, tx: &mut Tx| s.restart_test(tx)),
+        )
+        .child(
+            action_btn("btn-repeat", icon_rotate_cw(16.0, theme.text_muted), false)
+                .on_press(|s: &mut AppState, tx: &mut Tx| s.repeat_test(tx)),
+        )
+        .child(
+            action_btn(
+                "btn-practice",
+                icon_alert_circle(16.0, theme.text_muted),
+                !has_errors,
+            )
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.practice_errors(tx)),
+        )
+        .child(
+            action_btn("btn-stats", icon_chart(16.0, theme.text_muted), false)
+                .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx)),
+        );
+
+    let footer = row()
+        .gap(20.0)
+        .items_center()
+        .opacity(0.65)
+        .child(key_hint("esc", "next test", theme))
+        .child(key_hint("enter", "repeat", theme))
+        .child(key_hint("p", "practice", theme))
+        .child(key_hint("s", "stats", theme))
+        .child(key_hint("tab", "command palette", theme));
+
+    let pb_ref = if s.engine.is_practice {
+        0.0
+    } else {
+        s.last_result_pb_ref
+    };
+
+    col()
+        .key("results-page")
+        .w_full()
+        .h_full()
+        .items_center()
+        .pt(36.0)
+        .pb(28.0)
+        .child(spacer())
+        .child(
+            col()
+                .w(content_w)
+                .gap(24.0)
+                .items_center()
+                .child(
+                    row()
+                        .w_full()
+                        .gap(32.0)
+                        .items_start()
+                        .child(
+                            col()
+                                .w(150.0)
+                                .gap(14.0)
+                                .child(
+                                    col()
+                                        .child(text("wpm").font(TextStyle::new(22.0, 500.0)).color(theme.text_muted.alpha(0.7)))
+                                        .child(text(net_wpm.to_string()).font(TextStyle::new(60.0, 800.0).lh(64.0).features("'tnum' 1")).color(theme.accent)),
+                                )
+                                .child(
+                                    col()
+                                        .child(text("acc").font(TextStyle::new(22.0, 500.0)).color(theme.text_muted.alpha(0.7)))
+                                        .child(text(format!("{acc}%")).font(TextStyle::new(60.0, 800.0).lh(64.0).features("'tnum' 1")).color(theme.accent)),
+                                ),
+                        )
+                        .child(result_chart_view(
+                            s.engine.timeline(),
+                            pb_ref,
+                            s.chart_hover,
+                            chart_w,
+                            theme,
+                        )),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(32.0)
+                        .items_start()
+                        .child(type_box)
+                        .child(secondary_row),
+                )
+                .child(actions),
+        )
+        .child(spacer())
+        .child(footer)
+}
+
+fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
+    let content_w = (win_w - 64.0).clamp(680.0, 1040.0);
+    let snap = &s.stats_snapshot;
+    let ov = snap.overview;
+
+    let total_secs = ov.total_time_secs as i32;
+    let hours = total_secs / 3600;
+    let mins = (total_secs % 3600) / 60;
+    let secs = total_secs % 60;
+    let time_str = if hours > 0 {
+        format!("{hours}h {mins}m")
+    } else if mins > 0 {
+        format!("{mins}m {secs}s")
+    } else {
+        format!("{secs}s")
+    };
+    let words_str = if ov.total_words_typed >= 1000 {
+        format!("{:.1}k", ov.total_words_typed as f64 / 1000.0)
+    } else {
+        ov.total_words_typed.to_string()
+    };
+    let streak_str = format!(
+        "{} {}",
+        ov.current_streak_days,
+        if ov.current_streak_days == 1 { "day" } else { "days" }
+    );
+    let streak_sub = format!(
+        "best: {} {}",
+        ov.best_streak_days,
+        if ov.best_streak_days == 1 { "day" } else { "days" }
+    );
+
+    let nav_bar = row()
+        .key("stats-nav")
+        .w(content_w)
+        .pb(14.0)
+        .items_center()
+        .justify_between()
+        .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.08))
+        .child(
+            row()
+                .key("stats-back")
+                .px(14.0)
+                .py(6.0)
+                .radius(6.0)
+                .cursor(Cursor::Pointer)
+                .hover(theme.surface)
+                .child(text("← Back (esc)").font(TextStyle::new(14.0, 500.0)).color(theme.text_subtle))
+                .on_press(|s: &mut AppState, tx: &mut Tx| s.close_stats(tx)),
+        )
+        .child(text("Statistics").font(TextStyle::new(24.0, 800.0)).color(theme.text))
+        .child(
+            row()
+                .gap(10.0)
+                .items_center()
+                .child(
+                    row()
+                        .key("stats-export")
+                        .px(14.0)
+                        .py(6.0)
+                        .radius(6.0)
+                        .fill(theme.surface)
+                        .hover(theme.sub_surface)
+                        .cursor(Cursor::Pointer)
+                        .child(text("Export CSV").font(TextStyle::new(12.0, 600.0)).color(theme.text))
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.export_csv(tx)),
+                )
+                .child(
+                    row()
+                        .key("stats-clear")
+                        .px(14.0)
+                        .py(6.0)
+                        .radius(6.0)
+                        .fill(if s.clear_confirming { theme.error.alpha(0.2) } else { theme.surface })
+                        .hover(theme.sub_surface)
+                        .cursor(Cursor::Pointer)
+                        .child(
+                            text(if s.clear_confirming { "Confirm Clear?" } else { "Clear History" })
+                                .font(TextStyle::new(12.0, 600.0))
+                                .color(theme.error),
+                        )
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.click_clear_history(tx)),
+                ),
+        );
+
+    let vitals = row()
+        .w_full()
+        .gap(12.0)
+        .child(vital_card("tests", &ov.total_tests.to_string(), None, theme))
+        .child(vital_card("time typing", &time_str, None, theme))
+        .child(vital_card("words typed", &words_str, None, theme))
+        .child(vital_card("best wpm", &(ov.best_wpm.round() as i32).to_string(), None, theme))
+        .child(vital_card("current streak", &streak_str, Some(&streak_sub), theme));
+
+    let mom = snap.momentum;
+    let mom_rows = if mom.total_completed > 0 {
+        let arrow = if mom.recent_wpm >= mom.avg_wpm { "↑" } else { "↓" };
+        vec![
+            ("speed (wpm)", format!("{}", mom.best_wpm.round() as i32), format!("{:.1}", mom.avg_wpm), format!("{:.1} {arrow}", mom.recent_wpm)),
+            ("raw speed", format!("{}", mom.best_raw.round() as i32), format!("{:.1}", mom.avg_raw), format!("{:.1}", mom.recent_raw)),
+            ("accuracy", format!("{:.1}%", mom.best_acc), format!("{:.1}%", mom.avg_acc), format!("{:.1}%", mom.recent_acc)),
+            ("consistency", format!("{:.0}%", mom.best_con), format!("{:.0}%", mom.avg_con), format!("{:.0}%", mom.recent_con)),
+        ]
+    } else {
+        vec![
+            ("speed (wpm)", "--".into(), "--".into(), "--".into()),
+            ("raw speed", "--".into(), "--".into(), "--".into()),
+            ("accuracy", "--".into(), "--".into(), "--".into()),
+            ("consistency", "--".into(), "--".into(), "--".into()),
+        ]
+    };
+
+    let mut mom_box = col()
+        .w_full()
+        .px(20.0)
+        .py(16.0)
+        .gap(8.0)
+        .radius(10.0)
+        .fill(theme.card_bg)
+        .border(1.0, theme.border)
+        .child(text("Performance Momentum").font(TextStyle::new(17.0, 700.0)).color(theme.text))
+        .child(
+            text("Comparing your all-time peak and lifetime baseline against your last 10 tests")
+                .font(TextStyle::new(13.0, 400.0))
+                .color(theme.text_subtle),
+        )
+        .child(
+            row()
+                .w_full()
+                .py(8.0)
+                .gap(16.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
+                .child(el().grow(1.0).child(text("metric").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)))
+                .child(el().w(160.0).child(text("all-time peak").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)))
+                .child(el().w(160.0).child(text("lifetime avg").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)))
+                .child(el().w(180.0).child(text("recent form (last 10)").font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle))),
+        );
+    for (lbl, best, avg, rec) in mom_rows {
+        mom_box = mom_box.child(
+            row()
+                .w_full()
+                .py(6.0)
+                .gap(16.0)
+                .child(el().grow(1.0).child(text(lbl).font(TextStyle::new(14.0, 500.0)).color(theme.text)))
+                .child(el().w(160.0).child(text(best).font(TextStyle::new(16.0, 800.0).features("'tnum' 1")).color(theme.accent)))
+                .child(el().w(160.0).child(text(avg).font(TextStyle::new(15.0, 500.0).features("'tnum' 1")).color(theme.text_subtle)))
+                .child(el().w(180.0).child(text(rec).font(TextStyle::new(16.0, 700.0).features("'tnum' 1")).color(theme.text))),
+        );
+    }
+
+    let mut pb_rows = col()
+        .w_full()
+        .padding(16.0)
+        .gap(10.0)
+        .radius(10.0)
+        .fill(theme.card_bg)
+        .border(1.0, theme.border);
+    for chunk in snap.personal_bests.chunks(4) {
+        let mut r = row().w_full().gap(14.0);
+        for pb in chunk {
+            let label = if pb.mode == "words" {
+                format!("words {}", pb.mode_limit)
+            } else {
+                format!("time {}s", pb.mode_limit)
+            };
+            let val = if pb.wpm > 0.0 {
+                format!("{} wpm / {:.0}%", pb.wpm.round() as i32, pb.accuracy)
+            } else {
+                "--".to_owned()
+            };
+            r = r.child(
+                col()
+                    .grow(1.0)
+                    .px(14.0)
+                    .py(10.0)
+                    .gap(2.0)
+                    .radius(8.0)
+                    .fill(Color::BLACK.alpha(0.22))
+                    .border(1.0, Color::WHITE.alpha(0.03))
+                    .child(text(label).font(TextStyle::new(12.0, 600.0)).color(theme.text_muted))
+                    .child(
+                        text(val)
+                            .font(TextStyle::new(17.0, 700.0).features("'tnum' 1"))
+                            .color(if pb.wpm > 0.0 { theme.text } else { theme.text_muted.alpha(0.4) }),
+                    ),
+            );
+        }
+        pb_rows = pb_rows.child(r);
+    }
+
+    let mut filter_capsule = row()
+        .px(4.0)
+        .py(2.0)
+        .gap(4.0)
+        .radius(6.0)
+        .fill(Color::BLACK.alpha(0.25))
+        .border(1.0, Color::WHITE.alpha(0.08));
+    for mode in ["all", "words", "time"] {
+        let active = s.history_filter == mode;
+        let m = mode;
+        filter_capsule = filter_capsule.child(
+            row()
+                .key(format!("hist-filter-{mode}"))
+                .px(10.0)
+                .py(3.0)
+                .radius(4.0)
+                .opacity(if active { 1.0 } else { 0.6 })
+                .cursor(Cursor::Pointer)
+                .child(
+                    text(mode)
+                        .font(TextStyle::new(12.0, if active { 700.0 } else { 500.0 }))
+                        .color(if active { theme.accent } else { theme.text }),
+                )
+                .on_press(move |s: &mut AppState, _tx: &mut Tx| s.set_history_filter(m)),
+        );
+    }
+
+    let mut hist_section = col()
+        .w_full()
+        .gap(8.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(text("Test History").font(TextStyle::new(17.0, 700.0)).color(theme.text))
+                .child(filter_capsule),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(14.0)
+                .py(8.0)
+                .gap(16.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
+                .child(hist_cell("date", 140.0, theme.text_muted, 600.0))
+                .child(hist_cell("mode", 105.0, theme.text_muted, 600.0))
+                .child(hist_cell("wpm", 75.0, theme.text_muted, 600.0))
+                .child(hist_cell("raw", 70.0, theme.text_muted, 600.0))
+                .child(hist_cell("acc", 75.0, theme.text_muted, 600.0))
+                .child(hist_cell("consistency", 105.0, theme.text_muted, 600.0))
+                .child(hist_cell("chars (ok/err/ext/miss)", 160.0, theme.text_muted, 600.0)),
+        );
+
+    if snap.history.is_empty() {
+        hist_section = hist_section.child(
+            el().w_full().py(24.0).center().child(
+                text("no tests recorded yet. Complete tests to build your statistics!")
+                    .font(TextStyle::new(15.0, 500.0))
+                    .color(theme.text_muted),
+            ),
+        );
+    } else {
+        for (idx, item) in snap.history.iter().enumerate() {
+            let mode_str = if item.mode == "words" {
+                format!("words {}", item.mode_limit)
+            } else {
+                format!("time {}s", item.mode_limit)
+            };
+            let chars_str = format!(
+                "{}/{}/{}/{}",
+                item.correct_chars, item.incorrect_chars, item.extra_chars, item.missed_chars
+            );
+            hist_section = hist_section.child(
+                row()
+                    .key(format!("hist-row-{idx}"))
+                    .w_full()
+                    .px(14.0)
+                    .py(9.0)
+                    .gap(16.0)
+                    .radius(8.0)
+                    .fill(theme.card_bg)
+                    .hover(theme.card_hover_bg)
+                    .child(hist_cell(&format_local_short(item.timestamp), 140.0, theme.text_subtle, 400.0))
+                    .child(hist_cell(&mode_str, 105.0, theme.text, 600.0))
+                    .child(hist_cell(&(item.wpm.round() as i32).to_string(), 75.0, theme.accent, 800.0))
+                    .child(hist_cell(&(item.raw_wpm.round() as i32).to_string(), 70.0, theme.text_muted, 400.0))
+                    .child(hist_cell(&format!("{:.0}%", item.accuracy), 75.0, theme.text, 600.0))
+                    .child(hist_cell(&format!("{:.0}%", item.consistency), 105.0, theme.text_subtle, 400.0))
+                    .child(hist_cell(&chars_str, 160.0, theme.text, 400.0)),
+            );
+        }
+        if snap.total_filtered > s.history_limit as i32 {
+            let label = format!("Load More (showing {} of {})", snap.history.len(), snap.total_filtered);
+            hist_section = hist_section.child(
+                el().w_full().pt(8.0).center().child(
+                    row()
+                        .key("stats-load-more")
+                        .px(24.0)
+                        .py(8.0)
+                        .radius(6.0)
+                        .fill(Color::WHITE.alpha(0.04))
+                        .border(1.0, Color::WHITE.alpha(0.08))
+                        .cursor(Cursor::Pointer)
+                        .child(text(label).font(TextStyle::new(13.0, 600.0)).color(theme.text))
+                        .on_press(|s: &mut AppState, _tx: &mut Tx| s.load_more_history()),
+                ),
+            );
+        }
+    }
+
+    let mut page = col()
+        .key("stats-page")
+        .w_full()
+        .h_full()
+        .items_center()
+        .pt(24.0)
+        .child(nav_bar);
+
+    if let Some(msg) = &s.toast_msg {
+        page = page.child(
+            el().pt(8.0).child(
+                text(msg.clone())
+                    .font(TextStyle::new(12.5, 500.0))
+                    .color(theme.accent),
+            ),
+        );
+    }
+
+    let body = col()
+        .w(content_w)
+        .py(16.0)
+        .pb(48.0)
+        .gap(28.0)
+        .child(vitals)
+        .child(heatmap_view(
+            &snap.activity,
+            snap.period_tests,
+            s.heatmap_hover,
+            content_w,
+            theme,
+        ))
+        .child(mom_box)
+        .child(
+            col()
+                .w_full()
+                .gap(12.0)
+                .child(text("Personal Bests").font(TextStyle::new(17.0, 700.0)).color(theme.text))
+                .child(pb_rows),
+        )
+        .child(hist_section);
+
+    page.child(
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .items_center()
+            .scroll(ScrollSpec::default())
+            .child(body),
+    )
+}
+
+fn vital_card(label: &str, value: &str, sub: Option<&str>, theme: &Theme) -> El {
+    let mut card = col()
+        .grow(1.0)
+        .px(16.0)
+        .py(14.0)
+        .gap(2.0)
+        .radius(10.0)
+        .fill(theme.card_bg)
+        .border(1.0, theme.border)
+        .child(
+            text(value.to_owned())
+                .font(TextStyle::new(30.0, 800.0).features("'tnum' 1"))
+                .color(theme.accent),
+        )
+        .child(
+            text(label.to_owned())
+                .font(TextStyle::new(13.0, 600.0))
+                .color(theme.text_subtle),
+        );
+    if let Some(sub_text) = sub {
+        card = card.child(
+            text(sub_text.to_owned())
+                .font(TextStyle::new(11.0, 500.0))
+                .color(theme.text_subtle),
+        );
+    }
+    card
+}
+
+fn hist_cell(val: &str, width: f32, color: Color, weight: f32) -> El {
+    el().w(width).grow(1.0).child(
+        text(val.to_owned())
+            .font(TextStyle::new(13.0, weight).features("'tnum' 1"))
+            .color(color),
+    )
+}
+
+fn stat_col(label: &str, val_el: El, theme: &Theme) -> El {
+    col()
+        .items_center()
+        .gap(2.0)
+        .child(
+            text(label.to_owned())
+                .font(TextStyle::new(15.0, 500.0))
+                .color(theme.text_muted.alpha(0.75)),
+        )
+        .child(val_el)
+}
+
+fn action_btn(key: &'static str, icon: El, disabled: bool) -> El {
+    el().key(key)
+        .size(44.0, 40.0)
+        .radius(8.0)
+        .center()
+        .fill(Color::WHITE.alpha(0.04))
+        .border(1.0, Color::WHITE.alpha(0.08))
+        .hover(Color::WHITE.alpha(0.08))
+        .opacity(if disabled { 0.3 } else { 1.0 })
+        .cursor(if disabled { Cursor::Default } else { Cursor::Pointer })
+        .child(icon)
+}
+
+fn key_hint(key: &str, desc: &str, theme: &Theme) -> El {
+    row()
+        .gap(6.0)
+        .items_center()
+        .child(
+            el().px(7.0)
+                .py(2.0)
+                .radius(4.0)
+                .fill(theme.surface)
+                .border(1.0, theme.border)
+                .child(text(key.to_owned()).font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)),
+        )
+        .child(text(desc.to_owned()).font(TextStyle::new(13.0, 400.0)).color(theme.text_muted))
+}
