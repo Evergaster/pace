@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Hollow lens and handle using filled paths so GTK symbolic recoloring preserves the outline. -->
+  <path fill-rule="evenodd" d="M 11 1.75 A 9.25 9.25 0 1 1 11 20.25 A 9.25 9.25 0 1 1 11 1.75 Z M 11 4.25 A 6.75 6.75 0 1 0 11 17.75 A 6.75 6.75 0 1 0 11 4.25 Z"/>
+  <path d="M 17.584 15.816 L 21.884 20.116 A 1.25 1.25 0 0 1 20.116 21.884 L 15.816 17.584 A 1.25 1.25 0 0 1 17.584 15.816 Z"/>
+</svg>

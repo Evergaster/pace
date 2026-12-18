@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Hollow ring and exclamation, using fills rather than SVG strokes. -->
+  <path fill-rule="evenodd" d="M12 .75a11.25 11.25 0 1 1 0 22.5 11.25 11.25 0 1 1 0-22.5Zm0 2.5a8.75 8.75 0 1 0 0 17.5 8.75 8.75 0 1 0 0-17.5Z"/>
+  <path d="M10.75 8a1.25 1.25 0 0 1 2.5 0v4a1.25 1.25 0 0 1-2.5 0Z"/>
+  <circle cx="12" cy="16" r="1.25"/>
+</svg>
