@@ -7,7 +7,7 @@ use crate::AppState;
 
 const LEFT_M: f32 = 48.0;
 const RIGHT_M: f32 = 44.0;
-const TOP_M: f32 = 16.0;
+const TOP_M: f32 = 22.0;
 const BOTTOM_M: f32 = 24.0;
 const SIDE_PAD: f32 = 14.0;
 const CHART_H: f32 = 264.0;
@@ -181,34 +181,47 @@ pub fn result_chart_view(
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .instant_changes();
 
-    // Rotated axis titles matching pace
-    let axis_mid_y = TOP_M + plot_h * 0.5;
+    // Clean horizontal axis titles and compact series legend (readable without tilting).
     overlay = overlay
         .child(
-            el().w(plot_h)
-                .h(14.0)
-                .center()
-                .absolute(10.0 - plot_h * 0.5, axis_mid_y - 7.0)
-                .rotate(-std::f32::consts::FRAC_PI_2)
+            el().w(LEFT_M - 8.0)
+                .justify_end()
+                .absolute(0.0, 0.0)
                 .child(
-                    text("Words per Minute")
-                        .font(TextStyle::new(10.5, 500.0).lh(12.0))
-                        .color(subtle.alpha(0.68))
+                    text("wpm")
+                        .font(TextStyle::new(10.0, 600.0).lh(12.0))
+                        .color(accent.alpha(0.8))
                         .nowrap(),
                 ),
         )
         .child(
-            el().w(plot_h)
-                .h(14.0)
-                .center()
-                .absolute(LEFT_M + plot_w + 32.0 - plot_h * 0.5, axis_mid_y - 7.0)
-                .rotate(std::f32::consts::FRAC_PI_2)
+            row()
+                .gap(12.0)
+                .items_center()
+                .absolute(LEFT_M + 4.0, 0.0)
                 .child(
-                    text("Errors")
-                        .font(TextStyle::new(10.5, 500.0).lh(12.0))
-                        .color(err_col.alpha(0.68))
-                        .nowrap(),
+                    row().gap(5.0).items_center()
+                        .child(el().size(6.0, 6.0).radius(3.0).fill(accent))
+                        .child(text("net").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.8)).nowrap()),
+                )
+                .child(
+                    row().gap(5.0).items_center()
+                        .child(el().size(6.0, 6.0).radius(3.0).fill(subtle.alpha(0.8)))
+                        .child(text("raw").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
+                )
+                .child(
+                    row().gap(5.0).items_center()
+                        .child(el().size(6.0, 6.0).radius(3.0).fill(err_col.alpha(0.9)))
+                        .child(text("errors").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
                 ),
+        )
+        .child(
+            el().absolute(LEFT_M + plot_w + 8.0, 0.0).child(
+                text("err")
+                    .font(TextStyle::new(10.0, 600.0).lh(12.0))
+                    .color(err_col.alpha(0.8))
+                    .nowrap(),
+            ),
         );
 
     if samples.is_empty() {
