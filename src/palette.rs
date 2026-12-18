@@ -28,6 +28,7 @@ pub enum CommandAction {
     NextTest,
     RepeatTest,
     ToggleStats,
+    ToggleSettings,
 }
 
 #[derive(Clone)]
@@ -119,7 +120,10 @@ impl CommandItem {
             CommandAction::SetTestWidth(w) => s.config.test_width == w,
             CommandAction::SetSoundPack(p) => s.sound.pack == p,
             CommandAction::SetSoundVolume(v) => (s.sound.volume * 100.0).round() as u32 == v,
-            CommandAction::NextTest | CommandAction::RepeatTest | CommandAction::ToggleStats => false,
+            CommandAction::NextTest
+            | CommandAction::RepeatTest
+            | CommandAction::ToggleStats
+            | CommandAction::ToggleSettings => false,
         }
     }
 }
@@ -361,6 +365,14 @@ pub fn build_commands() -> Vec<CommandItem> {
         swatch: None,
         action: CommandAction::ToggleStats,
     });
+    items.push(CommandItem {
+        id: "view-settings",
+        title: "Settings > Open settings".to_owned(),
+        subtitle: "Themes, font size, caret style, alignment, sounds, and shortcuts".to_owned(),
+        category: "Settings",
+        swatch: None,
+        action: CommandAction::ToggleSettings,
+    });
 
     items
 }
@@ -405,6 +417,7 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
                 s.show_stats(tx);
             }
         }
+        CommandAction::ToggleSettings => s.toggle_settings(tx),
     }
 }
 

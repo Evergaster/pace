@@ -12,7 +12,7 @@ use crate::engine::{Engine, EngineState, TIME_LIMITS, TestMode, WORD_LIMITS, for
 use crate::heatmap::heatmap_view;
 use crate::icons::{
     icon_alert_circle, icon_arrow_right, icon_chart, icon_clock, icon_globe, icon_numbers,
-    icon_punctuation, icon_rotate_cw, icon_type,
+    icon_punctuation, icon_rotate_cw, icon_settings, icon_type,
 };
 use crate::stats::format_local_short;
 use crate::theme::Theme;
@@ -166,7 +166,8 @@ pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
             } else {
                 results_page(s, win_w, t)
             };
-            col()
+            let interactive = s.engine.state == EngineState::Idle || s.page == Page::Results;
+            let mut shell = col()
                 .key("arena-shell")
                 .w_full()
                 .h_full()
@@ -174,9 +175,47 @@ pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
                 .pt(28.0)
                 .pb(24.0)
                 .child(mode_bar_view(s, t))
-                .child(content.grow(1.0).min_h(0.0))
+                .child(content.grow(1.0).min_h(0.0));
+
+            if win_w >= 820.0 {
+                let mut stats_btn = el()
+                    .key("arena-stats-btn")
+                    .size(36.0, 36.0)
+                    .radius(8.0)
+                    .center()
+                    .cursor(if interactive { Cursor::Pointer } else { Cursor::Default })
+                    .child(icon_chart(16.0, t.text_subtle));
+                let mut settings_btn = el()
+                    .key("arena-settings-btn")
+                    .size(36.0, 36.0)
+                    .radius(8.0)
+                    .center()
+                    .cursor(if interactive { Cursor::Pointer } else { Cursor::Default })
+                    .child(icon_settings(16.0, t.text_subtle));
+                if interactive {
+                    stats_btn = tactile(stats_btn)
+                        .hover(Color::WHITE.alpha(0.06))
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx));
+                    settings_btn = tactile(settings_btn)
+                        .hover(Color::WHITE.alpha(0.06))
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.show_settings(tx));
+                }
+                shell = shell.child(
+                    row()
+                        .key("arena-corner-actions")
+                        .gap(4.0)
+                        .items_center()
+                        .opacity(if interactive { 0.72 } else { 0.0 })
+                        .opacity_motion(Curve::tween(0.18, EASE_OUT))
+                        .pin(None, Some(28.0), Some(24.0), None)
+                        .child(stats_btn)
+                        .child(settings_btn),
+                );
+            }
+            shell
         }
         Page::Stats => stats_page(s, win_w, t),
+        Page::Settings => crate::settings::settings_page(s, win_w, t),
     };
 
     let mut root = col()
@@ -431,7 +470,8 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .opacity_motion(Curve::tween(0.18, EASE_OUT))
         .child(key_hint("tab", "command palette", theme))
         .child(key_hint("shift+tab", "next theme", theme))
-        .child(key_hint("esc", "restart", theme));
+        .child(key_hint("esc", "restart", theme))
+        .child(key_hint("ctrl+,", "settings", theme));
 
     col()
         .key("typing-page")

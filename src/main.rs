@@ -4,6 +4,7 @@ mod engine;
 mod heatmap;
 mod icons;
 mod palette;
+mod settings;
 mod sound;
 mod stats;
 mod theme;
@@ -26,6 +27,7 @@ pub enum Page {
     Typing,
     Results,
     Stats,
+    Settings,
 }
 
 pub struct AppState {
@@ -37,6 +39,7 @@ pub struct AppState {
 
     pub page: Page,
     pub stats_origin: Page,
+    pub settings_origin: Page,
     pub palette_open: bool,
     pub palette_query: TextEdit,
     pub palette_selected: usize,
@@ -50,6 +53,8 @@ pub struct AppState {
     pub fail_restart_at: Option<f64>,
     pub clear_confirming: bool,
     pub clear_reset_at: Option<f64>,
+    pub reset_confirming: bool,
+    pub reset_reset_at: Option<f64>,
     pub toast_msg: Option<String>,
     pub toast_clear_at: Option<f64>,
 
@@ -88,6 +93,7 @@ impl AppState {
             commands: build_commands(),
             page: Page::Typing,
             stats_origin: Page::Typing,
+            settings_origin: Page::Typing,
             palette_open: false,
             palette_query: TextEdit::new(""),
             palette_selected: 0,
@@ -99,6 +105,8 @@ impl AppState {
             fail_restart_at: None,
             clear_confirming: false,
             clear_reset_at: None,
+            reset_confirming: false,
+            reset_reset_at: None,
             toast_msg: None,
             toast_clear_at: None,
             last_result_is_pb: false,
@@ -165,6 +173,9 @@ impl AppState {
             }
         }
         if let Some(due) = self.clear_reset_at {
+            tx.wake_at(due);
+        }
+        if let Some(due) = self.reset_reset_at {
             tx.wake_at(due);
         }
         if let Some(due) = self.toast_clear_at {
@@ -278,6 +289,102 @@ impl AppState {
             self.sync_timers(tx.clock(), tx);
         }
         self.stats_origin = Page::Typing;
+    }
+
+    pub fn show_settings(&mut self, tx: &mut Tx) {
+        if self.page == Page::Settings {
+            return;
+        }
+        self.settings_origin = match self.page {
+            Page::Results => Page::Results,
+            Page::Stats => Page::Stats,
+            _ => Page::Typing,
+        };
+        if self.engine.state == EngineState::Running {
+            self.engine.pause();
+        }
+        self.reset_confirming = false;
+        self.reset_reset_at = None;
+        self.page = Page::Settings;
+        self.sync_timers(tx.clock(), tx);
+        tx.blur();
+    }
+
+    pub fn close_settings(&mut self, tx: &mut Tx) {
+        self.reset_confirming = false;
+        self.reset_reset_at = None;
+        match self.settings_origin {
+            Page::Results => {
+                self.page = Page::Results;
+                self.sync_timers(tx.clock(), tx);
+            }
+            Page::Stats => {
+                self.page = Page::Stats;
+                self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+                self.sync_timers(tx.clock(), tx);
+            }
+            _ => {
+                self.page = Page::Typing;
+                if self.engine.state == EngineState::Running {
+                    self.engine.resume();
+                } else if self.engine.state == EngineState::Idle {
+                    self.caret_visible = true;
+                    self.next_blink_at = Some(tx.clock() + 0.53);
+                }
+                self.refresh_layout();
+                self.sync_timers(tx.clock(), tx);
+            }
+        }
+        self.settings_origin = Page::Typing;
+    }
+
+    pub fn toggle_settings(&mut self, tx: &mut Tx) {
+        if self.page == Page::Settings {
+            self.close_settings(tx);
+        } else {
+            self.show_settings(tx);
+        }
+    }
+
+    pub fn click_reset_settings(&mut self, tx: &mut Tx) {
+        if !self.reset_confirming {
+            self.reset_confirming = true;
+            let due = tx.clock() + 3.0;
+            self.reset_reset_at = Some(due);
+            tx.wake_at(due);
+            return;
+        }
+        self.reset_confirming = false;
+        self.reset_reset_at = None;
+        let path = self.config.path.clone();
+        let win_w = self.config.window_width;
+        let win_h = self.config.window_height;
+        let win_max = self.config.window_maximized;
+        let mut defaults = Config::with_defaults(path);
+        defaults.window_width = win_w;
+        defaults.window_height = win_h;
+        defaults.window_maximized = win_max;
+        self.config = defaults;
+        self.config.save();
+
+        self.sound.set_pack(&self.config.sound_click);
+        self.sound.set_volume(self.config.sound_volume);
+        self.engine.change_language(&self.config.language, false);
+        self.engine.set_punctuation(self.config.punctuation, false);
+        self.engine.set_numbers(self.config.numbers, false);
+        self.engine.min_accuracy = self.config.min_accuracy;
+        let limit = if self.config.mode == TestMode::Words {
+            self.config.word_limit
+        } else {
+            self.config.time_limit
+        };
+        self.engine.reset(self.config.mode, limit);
+        self.refresh_layout();
+
+        self.toast_msg = Some("Settings reset to defaults".to_owned());
+        let due = tx.clock() + 4.0;
+        self.toast_clear_at = Some(due);
+        tx.wake_at(due);
     }
 
     pub fn set_history_filter(&mut self, mode: &'static str) {
@@ -486,6 +593,14 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
 
+    if let Some(due) = s.reset_reset_at
+        && now >= due
+    {
+        s.reset_confirming = false;
+        s.reset_reset_at = None;
+        changed = true;
+    }
+
     if let Some(due) = s.toast_clear_at
         && now >= due
     {
@@ -563,6 +678,11 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
+    if ev.is_command(',') && !s.palette_open {
+        s.toggle_settings(tx);
+        return true;
+    }
+
     if ev.mods.ctrl {
         match &ev.key {
             Key::Command('=') | Key::Command('+') => {
@@ -579,6 +699,14 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             _ => {}
         }
+    }
+
+    if s.page == Page::Settings {
+        if ev.key == Key::Escape {
+            s.close_settings(tx);
+            return true;
+        }
+        return false;
     }
 
     if s.page == Page::Stats {
@@ -743,6 +871,10 @@ fn scene_palette(s: &mut AppState) {
     s.palette_selected = 0;
 }
 
+fn scene_settings(s: &mut AppState) {
+    s.page = Page::Settings;
+}
+
 fn main() {
     let cfg = Config::load_default();
     let w = (cfg.window_width as f32).clamp(640.0, 2560.0);
@@ -759,6 +891,7 @@ fn main() {
             ("results", scene_results),
             ("stats", scene_stats),
             ("palette", scene_palette),
+            ("settings", scene_settings),
         ],
         fonts: &[],
         families: ("Inter", "ui-monospace"),
