@@ -1,6 +1,7 @@
 use rune::tok::TextStyle;
 use rune::{
-    Color, Cursor, El, Family, ScrollSpec, Span, Spring, Tx, col, el, rich, row, spacer, text,
+    Color, Curve, Cursor, Easing, El, Family, ScrollSpec, Span, Spring, Tx, col, el, rich, row,
+    spacer, text,
 };
 
 use std::borrow::Cow;
@@ -18,8 +19,9 @@ use crate::theme::Theme;
 use crate::{AppState, Page};
 
 const MONO_FAMILY: Family = Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
-const CARET_SPRING: Spring = Spring::new(0.14, 0.0);
-const SCROLL_SPRING: Spring = Spring::new(0.22, 0.0);
+const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
+const CARET_SPRING: Spring = Spring::new(0.10, 0.0);
+const SCROLL_SPRING: Spring = Spring::new(0.18, 0.0);
 
 #[derive(Clone, Debug)]
 pub struct CanvasLine {
@@ -242,6 +244,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         .fill(Color::BLACK.alpha(0.25))
         .border(1.0, Color::WHITE.alpha(0.082))
         .opacity(if interactive { 1.0 } else { 0.0 })
+        .opacity_motion(Curve::tween(0.20, EASE_OUT))
         .child(words_btn)
         .child(time_btn)
         .child(el().w(1.0).h(14.0).fill(Color::WHITE.alpha(0.125)));
@@ -336,9 +339,15 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let hud_el = if is_idle {
         row()
             .key("language-badge")
+            .px(10.0)
+            .py(4.0)
             .gap(8.0)
+            .radius(6.0)
             .items_center()
-            .opacity(0.7)
+            .opacity(0.65)
+            .opacity_motion(Curve::tween(0.15, EASE_OUT))
+            .hover(Color::WHITE.alpha(0.05))
+            .hover_motion(Curve::tween(0.12, EASE_OUT), Curve::tween(0.15, EASE_OUT))
             .cursor(Cursor::Pointer)
             .child(icon_globe(15.0, theme.text_muted))
             .child(
@@ -397,6 +406,7 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .gap(20.0)
         .items_center()
         .opacity(if is_idle { 0.65 } else { 0.25 })
+        .opacity_motion(Curve::tween(0.20, EASE_OUT))
         .child(key_hint("tab", "command palette", theme))
         .child(key_hint("shift+tab", "next theme", theme))
         .child(key_hint("esc", "restart", theme));
@@ -560,8 +570,9 @@ fn typing_canvas(
             CaretStyle::Block => (target_caret_x, target_caret_y + 2.0, char_w, line_h - 4.0),
             CaretStyle::Underline => (target_caret_x, target_caret_y + line_h - 5.0, char_w, 3.0),
         };
+        // Key caret by active line so wrapping mounts cleanly at the next line instead of gliding diagonally.
         let mut caret = el()
-            .key("typing-caret")
+            .key(format!("typing-caret-{active_line}"))
             .size(cw, ch)
             .radius(3.0)
             .fill(theme.accent)
@@ -573,7 +584,7 @@ fn typing_canvas(
 
         if let Some((ch_glyph, bx, by)) = block_char {
             line_stack = line_stack.child(
-                el().key("caret-glyph")
+                el().key(format!("caret-glyph-{active_line}"))
                     .absolute(bx, by)
                     .child(
                         text(ch_glyph.to_string())
