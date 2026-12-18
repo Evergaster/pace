@@ -1,0 +1,343 @@
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
+
+pub const PRESET_FONT_SIZES: [u32; 5] = [26, 30, 36, 42, 52];
+pub const DEFAULT_FONT_SIZE: u32 = 30;
+pub const MIN_FONT_SIZE: u32 = 26;
+pub const MAX_FONT_SIZE: u32 = 52;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaretStyle {
+    Block,
+    Line,
+    Underline,
+}
+
+impl CaretStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Block => "block",
+            Self::Line => "line",
+            Self::Underline => "underline",
+        }
+    }
+
+    fn from_str(s: &str) -> Self {
+        match s {
+            "block" => Self::Block,
+            "underline" => Self::Underline,
+            _ => Self::Line,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+impl TextAlign {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Center => "center",
+            Self::Right => "right",
+            Self::Justify => "justify",
+        }
+    }
+
+    fn from_str(s: &str) -> Self {
+        match s {
+            "center" => Self::Center,
+            "right" => Self::Right,
+            "justify" => Self::Justify,
+            _ => Self::Left,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestWidth {
+    Normal,
+    Wide,
+    Max,
+}
+
+impl TestWidth {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Wide => "wide",
+            Self::Max => "max",
+        }
+    }
+
+    pub fn pixels(self) -> f32 {
+        match self {
+            Self::Normal => 960.0,
+            Self::Wide => 1250.0,
+            Self::Max => 1600.0,
+        }
+    }
+
+    fn from_str(s: &str) -> Self {
+        match s {
+            "wide" => Self::Wide,
+            "max" => Self::Max,
+            _ => Self::Normal,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub path: PathBuf,
+    pub theme_id: String,
+    pub mode: TestMode,
+    pub word_limit: usize,
+    pub time_limit: usize,
+    pub language: String,
+    pub punctuation: bool,
+    pub numbers: bool,
+    pub min_accuracy: u32,
+    pub smooth_caret: bool,
+    pub caret_style: CaretStyle,
+    pub font_size: u32,
+    pub text_align: TextAlign,
+    pub test_width: TestWidth,
+    pub window_width: i32,
+    pub window_height: i32,
+    pub window_maximized: bool,
+    pub sound_click: String,
+    pub sound_volume: f64,
+}
+
+impl Config {
+    pub fn default_path() -> PathBuf {
+        let base = env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("pace").join("config.ini")
+    }
+
+    pub fn with_defaults(path: PathBuf) -> Self {
+        Self {
+            path,
+            theme_id: "serika-dark".to_owned(),
+            mode: TestMode::Words,
+            word_limit: 25,
+            time_limit: 30,
+            language: "english_200".to_owned(),
+            punctuation: false,
+            numbers: false,
+            min_accuracy: 0,
+            smooth_caret: true,
+            caret_style: CaretStyle::Line,
+            font_size: 0,
+            text_align: TextAlign::Left,
+            test_width: TestWidth::Normal,
+            window_width: 1000,
+            window_height: 600,
+            window_maximized: false,
+            sound_click: "nk_creams".to_owned(),
+            sound_volume: 0.5,
+        }
+    }
+
+    pub fn load_default() -> Self {
+        Self::load_from(Self::default_path())
+    }
+
+    pub fn load_from(path: PathBuf) -> Self {
+        let mut cfg = Self::with_defaults(path);
+        let Ok(content) = fs::read_to_string(&cfg.path) else {
+            return cfg;
+        };
+        cfg.parse_ini(&content);
+        cfg
+    }
+
+    pub fn effective_font_size(&self) -> u32 {
+        if self.font_size >= MIN_FONT_SIZE && self.font_size <= MAX_FONT_SIZE {
+            self.font_size
+        } else {
+            DEFAULT_FONT_SIZE
+        }
+    }
+
+    fn parse_ini(&mut self, content: &str) {
+        let mut section = "";
+        for raw_line in content.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+                continue;
+            }
+            if let Some(sec) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                section = sec.trim();
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.trim();
+            match (section, key) {
+                ("Theme", "id") if !val.is_empty() => self.theme_id = val.to_owned(),
+                ("Mode", "type") => {
+                    self.mode = if val == "time" {
+                        TestMode::Time
+                    } else {
+                        TestMode::Words
+                    };
+                }
+                ("Mode", "word_limit") => {
+                    if let Ok(wl) = val.parse::<usize>()
+                        && WORD_LIMITS.contains(&wl)
+                    {
+                        self.word_limit = wl;
+                    }
+                }
+                ("Mode", "time_limit") => {
+                    if let Ok(tl) = val.parse::<usize>()
+                        && TIME_LIMITS.contains(&tl)
+                    {
+                        self.time_limit = tl;
+                    }
+                }
+                ("Typing", "language") if SUPPORTED_LANGUAGES.contains(&val) => {
+                    self.language = val.to_owned();
+                }
+                ("Typing", "punctuation") => {
+                    if let Some(b) = parse_bool(val) {
+                        self.punctuation = b;
+                    }
+                }
+                ("Typing", "numbers") => {
+                    if let Some(b) = parse_bool(val) {
+                        self.numbers = b;
+                    }
+                }
+                ("Typing", "min_accuracy") => {
+                    if let Ok(ma) = val.parse::<u32>()
+                        && ma <= 100
+                    {
+                        self.min_accuracy = ma;
+                    }
+                }
+                ("Caret", "smooth") => {
+                    if let Some(b) = parse_bool(val) {
+                        self.smooth_caret = b;
+                    }
+                }
+                ("Caret", "style") => self.caret_style = CaretStyle::from_str(val),
+                ("Appearance", "font_size") => {
+                    if let Ok(fs) = val.parse::<u32>()
+                        && fs <= 72
+                    {
+                        self.font_size = fs;
+                    }
+                }
+                ("Appearance", "text_align") => self.text_align = TextAlign::from_str(val),
+                ("Appearance", "test_width") => self.test_width = TestWidth::from_str(val),
+                ("Window", "width") => {
+                    if let Ok(w) = val.parse::<i32>()
+                        && (400..=7680).contains(&w)
+                    {
+                        self.window_width = w;
+                    }
+                }
+                ("Window", "height") => {
+                    if let Ok(h) = val.parse::<i32>()
+                        && (300..=4320).contains(&h)
+                    {
+                        self.window_height = h;
+                    }
+                }
+                ("Window", "maximized") => {
+                    if let Some(b) = parse_bool(val) {
+                        self.window_maximized = b;
+                    }
+                }
+                ("Sound", "click")
+                    if matches!(val, "off" | "nk_creams" | "akko_lavenders") =>
+                {
+                    self.sound_click = val.to_owned();
+                }
+                ("Sound", "volume") => {
+                    if let Ok(v) = val.parse::<f64>()
+                        && (0.0..=1.0).contains(&v)
+                    {
+                        self.sound_volume = v;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn save(&self) {
+        if let Some(parent) = Path::new(&self.path).parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let ini = format!(
+            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n",
+            self.theme_id,
+            self.mode.as_str(),
+            self.word_limit,
+            self.time_limit,
+            self.language,
+            self.punctuation,
+            self.numbers,
+            self.min_accuracy,
+            self.smooth_caret,
+            self.caret_style.as_str(),
+            self.font_size,
+            self.text_align.as_str(),
+            self.test_width.as_str(),
+            self.window_width,
+            self.window_height,
+            self.window_maximized,
+            self.sound_click,
+            self.sound_volume,
+        );
+        let _ = fs::write(&self.path, ini);
+    }
+}
+
+fn parse_bool(s: &str) -> Option<bool> {
+    match s {
+        "true" | "1" => Some(true),
+        "false" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_ini_should_match_pace_format() {
+        let mut cfg = Config::with_defaults(PathBuf::from("/tmp/unused-pace-test.ini"));
+        cfg.parse_ini(
+            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\nmin_accuracy=98\n[Caret]\nsmooth=false\nstyle=block\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n",
+        );
+        assert_eq!(cfg.theme_id, "tokyo-night");
+        assert_eq!(cfg.mode, TestMode::Time);
+        assert_eq!(cfg.time_limit, 60);
+        assert!(cfg.punctuation);
+        assert_eq!(cfg.min_accuracy, 98);
+        assert!(!cfg.smooth_caret);
+        assert_eq!(cfg.caret_style, CaretStyle::Block);
+        assert_eq!(cfg.sound_click, "akko_lavenders");
+        assert!((cfg.sound_volume - 0.75).abs() < 1e-6);
+    }
+}
