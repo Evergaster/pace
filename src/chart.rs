@@ -1,13 +1,10 @@
 use rune::tok::TextStyle;
-use rune::{
-    Anim, Color, El, Family, LineCap, Path, Shape, StrokeStyle, Transition, col, el, row, text,
-};
+use rune::{Anim, Color, El, LineCap, Path, Shape, StrokeStyle, Transition, col, el, row, text};
 
 use crate::engine::TimelineSample;
 use crate::theme::Theme;
 use crate::AppState;
 
-const MONO_FAMILY: Family = Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
 const LEFT_M: f32 = 42.0;
 const RIGHT_M: f32 = 34.0;
 const TOP_M: f32 = 28.0;
@@ -238,7 +235,7 @@ pub fn result_chart_view(
                 .absolute(0.0, 2.0)
                 .child(
                     text("wpm")
-                        .font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0))
+                        .font(TextStyle::new(10.0, 500.0).lh(12.0))
                         .color(accent.alpha(0.85))
                         .nowrap(),
                 ),
@@ -251,24 +248,24 @@ pub fn result_chart_view(
                 .child(
                     row().gap(5.0).items_center()
                         .child(el().w(10.0).h(2.0).radius(1.0).fill(accent))
-                        .child(text("net").font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0)).color(subtle.alpha(0.85)).nowrap()),
+                        .child(text("net").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.85)).nowrap()),
                 )
                 .child(
                     row().gap(5.0).items_center()
                         .child(el().w(4.0).h(1.5).radius(1.0).fill(subtle.alpha(0.65)))
                         .child(el().w(4.0).h(1.5).radius(1.0).fill(subtle.alpha(0.65)))
-                        .child(text("raw").font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
+                        .child(text("raw").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
                 )
                 .child(
                     row().gap(5.0).items_center()
-                        .child(text("×").font(TextStyle::new(11.0, 700.0).family(MONO_FAMILY).lh(12.0)).color(err_col.alpha(0.95)).nowrap())
-                        .child(text("err").font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
+                        .child(text("×").font(TextStyle::new(11.0, 700.0).lh(12.0)).color(err_col.alpha(0.95)).nowrap())
+                        .child(text("err").font(TextStyle::new(10.0, 500.0).lh(12.0)).color(subtle.alpha(0.75)).nowrap()),
                 ),
         )
         .child(
             el().absolute(LEFT_M + plot_w + 10.0, 2.0).child(
                 text("err")
-                    .font(TextStyle::new(10.0, 500.0).family(MONO_FAMILY).lh(12.0))
+                    .font(TextStyle::new(10.0, 500.0).lh(12.0))
                     .color(err_col.alpha(0.8))
                     .nowrap(),
             ),
@@ -282,7 +279,7 @@ pub fn result_chart_view(
                 .absolute(LEFT_M, TOP_M)
                 .child(
                     text("not enough data")
-                        .font(TextStyle::new(12.5, 500.0).family(MONO_FAMILY))
+                        .font(TextStyle::new(12.5, 500.0))
                         .color(subtle.alpha(0.65)),
                 ),
         );
@@ -330,7 +327,7 @@ pub fn result_chart_view(
             .absolute(tip_x, tip_y)
             .child(
                 text(format!("{} second{sec_suffix}", s.second))
-                    .font(TextStyle::new(10.5, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
+                    .font(TextStyle::new(10.5, 400.0).features("'tnum' 1"))
                     .color(subtle.alpha(0.85))
                     .nowrap(),
             )
@@ -340,13 +337,13 @@ pub fn result_chart_view(
                     .items_center()
                     .child(
                         text(format!("{} wpm", s.wpm.round() as i32))
-                            .font(TextStyle::new(12.0, 700.0).family(MONO_FAMILY).features("'tnum' 1"))
+                            .font(TextStyle::new(12.0, 700.0).features("'tnum' 1"))
                             .color(accent)
                             .nowrap(),
                     )
                     .child(
                         text(format!("raw {}", s.raw_wpm.round() as i32))
-                            .font(TextStyle::new(10.5, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
+                            .font(TextStyle::new(10.5, 400.0).features("'tnum' 1"))
                             .color(subtle.alpha(0.9))
                             .nowrap(),
                     ),
@@ -355,7 +352,7 @@ pub fn result_chart_view(
             let suffix = if s.errors > 1 { "s" } else { "" };
             tip = tip.child(
                 text(format!("{} error{suffix}", s.errors))
-                    .font(TextStyle::new(10.5, 500.0).family(MONO_FAMILY).features("'tnum' 1"))
+                    .font(TextStyle::new(10.5, 500.0).features("'tnum' 1"))
                     .color(err_col)
                     .nowrap(),
             );
@@ -373,7 +370,7 @@ pub fn result_chart_view(
                 .absolute(0.0, y - 6.0)
                 .child(
                     text(val.to_string())
-                        .font(TextStyle::new(10.0, 400.0).family(MONO_FAMILY).lh(12.0).features("'tnum' 1"))
+                        .font(TextStyle::new(10.0, 400.0).lh(12.0).features("'tnum' 1"))
                         .color(subtle.alpha(0.7))
                         .nowrap(),
                 ),
@@ -388,7 +385,7 @@ pub fn result_chart_view(
         overlay = overlay.child(
             el().absolute(LEFT_M + plot_w + 10.0, y - 6.0).child(
                 text(e.to_string())
-                    .font(TextStyle::new(10.0, 400.0).family(MONO_FAMILY).lh(12.0).features("'tnum' 1"))
+                    .font(TextStyle::new(10.0, 400.0).lh(12.0).features("'tnum' 1"))
                     .color(err_col.alpha(0.65))
                     .nowrap(),
             ),
@@ -406,7 +403,7 @@ pub fn result_chart_view(
                     .absolute(x - 14.0, baseline_y + 8.0)
                     .child(
                         text(sec.to_string())
-                            .font(TextStyle::new(10.0, 400.0).family(MONO_FAMILY).lh(12.0).features("'tnum' 1"))
+                            .font(TextStyle::new(10.0, 400.0).lh(12.0).features("'tnum' 1"))
                             .color(subtle.alpha(0.7))
                             .nowrap(),
                     ),
@@ -428,7 +425,7 @@ pub fn result_chart_view(
                         .fill(theme.bg.alpha(0.88))
                         .child(
                             text(format!("pb {}", pb_wpm.round() as i32))
-                                .font(TextStyle::new(10.0, 600.0).family(MONO_FAMILY).lh(12.0).features("'tnum' 1"))
+                                .font(TextStyle::new(10.0, 600.0).lh(12.0).features("'tnum' 1"))
                                 .color(subtle.alpha(0.9))
                                 .nowrap(),
                         ),

@@ -1,11 +1,10 @@
 use rune::tok::TextStyle;
-use rune::{El, Family, Shape, col, el, row, text};
+use rune::{El, Shape, col, el, row, text};
 
 use crate::stats::DayActivityItem;
 use crate::theme::Theme;
 use crate::AppState;
 
-const MONO_FAMILY: Family = Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
 const MONTH_NAMES: [&str; 13] = [
     "", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
 ];
@@ -72,7 +71,7 @@ pub fn heatmap_view(
         overlay = overlay.child(
             el().absolute(2.0, TOP_M + row_idx * step).child(
                 text(label)
-                    .font(TextStyle::new(9.5, 400.0).family(MONO_FAMILY))
+                    .font(TextStyle::new(9.5, 400.0))
                     .color(theme.text_subtle.alpha(0.75)),
             ),
         );
@@ -92,7 +91,7 @@ pub fn heatmap_view(
                             overlay = overlay.child(
                                 el().absolute(LEFT_M + w as f32 * step, 2.0).child(
                                     text(MONTH_NAMES[m as usize])
-                                        .font(TextStyle::new(9.5, 400.0).family(MONO_FAMILY))
+                                        .font(TextStyle::new(9.5, 400.0))
                                         .color(theme.text_subtle.alpha(0.75)),
                                 ),
                             );
@@ -157,11 +156,11 @@ pub fn heatmap_view(
     let footer_left = el().h(16.0).items_center().child(
         if let Some(msg) = hover_text {
             text(msg)
-                .font(TextStyle::new(11.0, 500.0).family(MONO_FAMILY).features("'tnum' 1"))
+                .font(TextStyle::new(11.0, 500.0).features("'tnum' 1"))
                 .color(theme.text_subtle)
         } else {
             text("hover a square to inspect")
-                .font(TextStyle::new(10.5, 400.0).family(MONO_FAMILY))
+                .font(TextStyle::new(10.5, 400.0))
                 .color(theme.text_subtle.alpha(0.45))
         },
     );
@@ -181,12 +180,12 @@ pub fn heatmap_view(
                 .items_center()
                 .child(
                     text("activity")
-                        .font(TextStyle::new(13.0, 600.0).family(MONO_FAMILY))
+                        .font(TextStyle::new(13.0, 600.0))
                         .color(theme.text_subtle),
                 )
                 .child(
                     text(period_label)
-                        .font(TextStyle::new(11.5, 400.0).family(MONO_FAMILY).features("'tnum' 1"))
+                        .font(TextStyle::new(11.5, 400.0).features("'tnum' 1"))
                         .color(theme.text_subtle.alpha(0.8)),
                 ),
         )
@@ -201,9 +200,9 @@ pub fn heatmap_view(
                     row()
                         .gap(8.0)
                         .items_center()
-                        .child(text("less").font(TextStyle::new(10.5, 400.0).family(MONO_FAMILY)).color(theme.text_subtle.alpha(0.75)))
+                        .child(text("less").font(TextStyle::new(10.5, 400.0)).color(theme.text_subtle.alpha(0.75)))
                         .child(el().size(56.0, 13.0).shape(legend_shape))
-                        .child(text("more").font(TextStyle::new(10.5, 400.0).family(MONO_FAMILY)).color(theme.text_subtle.alpha(0.75))),
+                        .child(text("more").font(TextStyle::new(10.5, 400.0)).color(theme.text_subtle.alpha(0.75))),
                 ),
         )
 }
