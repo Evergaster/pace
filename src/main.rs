@@ -678,8 +678,11 @@ impl Default for AppState {
 
 fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let system_scale = cx.system_text_scale();
-    cx.zoom(s.config.effective_ui_scale(system_scale));
-    views::app_view(s, cx.window_size(), system_scale)
+    let scale = s.config.effective_ui_scale(system_scale);
+    cx.zoom(scale);
+    let insets = cx.chrome_insets();
+    let maximized = cx.is_maximized();
+    views::app_view(s, cx.window_size(), system_scale, insets, maximized)
 }
 
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
@@ -1005,5 +1008,8 @@ fn main() {
         poll: Some(poll),
         on_key: Some(on_key),
     };
-    rune::run(spec);
+    let titlebar = rune::Titlebar::new(views::TITLEBAR_HEIGHT)
+        .own_frame(true)
+        .controls(cfg!(target_os = "macos"));
+    rune::App::new(spec).titlebar(titlebar).run();
 }

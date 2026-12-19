@@ -1,7 +1,7 @@
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Anim, Color, Curve, Cursor, Easing, El, Icon, MotionBlur, MotionIntent, ScrollSpec, Span,
-    Spring, Transition, Tx, col, el, icon, rich, row, spacer, text,
+    Anim, ChromeInsets, Color, Curve, Cursor, Easing, El, Icon, MotionBlur, MotionIntent,
+    ScrollSpec, Span, Spring, Transition, Tx, col, el, icon, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -19,6 +19,7 @@ use crate::{AppState, Page};
 const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
 const CARET_SPRING: Spring = Spring::new(0.115, 0.0);
 const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
+pub const TITLEBAR_HEIGHT: f32 = 34.0;
 
 fn tactile(e: El) -> El {
     e.press_scale(0.97).press_motion(
@@ -197,9 +198,101 @@ impl LayoutCache {
     }
 }
 
-pub fn app_view(s: &AppState, window_size: (f32, f32), system_scale: f32) -> El {
+fn win_control_btn(
+    key: &'static str,
+    ic: &'static Icon,
+    label: &'static str,
+    hover_fill: Color,
+    hover_fg: Color,
+    theme: &Theme,
+    on_press: fn(&mut AppState, &mut Tx),
+) -> El {
+    tactile(
+        el().key(key)
+            .size(24.0, 24.0)
+            .radius(12.0)
+            .center()
+            .cursor(Cursor::Pointer)
+            .label(label)
+            .fill(Color::TRANSPARENT)
+            .hover_fill(hover_fill)
+            .hover_group_pointer()
+            .transition(Transition::none())
+            .child(
+                icon(ic, 12.0)
+                    .color(theme.text_subtle)
+                    .group_color(hover_fg),
+            )
+            .on_press(on_press),
+    )
+}
+
+fn window_controls_bar(theme: &Theme, show_buttons: bool, maximized: bool) -> El {
+    let mut bar = row()
+        .key("window-drag-strip")
+        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        .h(TITLEBAR_HEIGHT)
+        .px(10.0)
+        .items_center()
+        .justify_end()
+        .window_drag();
+
+    if show_buttons {
+        let max_icon = if maximized {
+            &icons::WINDOW_RESTORE
+        } else {
+            &icons::WINDOW_MAXIMIZE
+        };
+        let max_label = if maximized { "Restore" } else { "Maximize" };
+        bar = bar.child(
+            row()
+                .key("window-controls")
+                .gap(6.0)
+                .items_center()
+                .no_window_drag()
+                .child(win_control_btn(
+                    "win-btn-min",
+                    &icons::WINDOW_MINIMIZE,
+                    "Minimize",
+                    theme.card_hover_bg,
+                    theme.text,
+                    theme,
+                    |_, tx| tx.minimize(),
+                ))
+                .child(win_control_btn(
+                    "win-btn-max",
+                    max_icon,
+                    max_label,
+                    theme.card_hover_bg,
+                    theme.text,
+                    theme,
+                    |_, tx| tx.toggle_maximized(),
+                ))
+                .child(win_control_btn(
+                    "win-btn-close",
+                    &icons::WINDOW_CLOSE,
+                    "Close",
+                    theme.error.alpha(0.20),
+                    theme.error,
+                    theme,
+                    |_, tx| tx.close_window(),
+                )),
+        );
+    }
+
+    bar
+}
+
+pub fn app_view(
+    s: &AppState,
+    window_size: (f32, f32),
+    system_scale: f32,
+    insets: ChromeInsets,
+    maximized: bool,
+) -> El {
     let t = s.theme();
     let win_w = window_size.0.max(640.0);
+    let show_controls = insets.leading <= 0.0 && insets.trailing <= 0.0;
     let body = match s.page {
         Page::Typing | Page::Results => {
             let is_typing = s.page == Page::Typing;
@@ -214,7 +307,7 @@ pub fn app_view(s: &AppState, window_size: (f32, f32), system_scale: f32) -> El 
                 .h_full()
                 .fill(t.bg)
                 .items_center()
-                .pt(28.0)
+                .pt(TITLEBAR_HEIGHT)
                 .pb(24.0)
                 .transition(Transition::none())
                 .child_exit(Transition::none())
@@ -236,7 +329,8 @@ pub fn app_view(s: &AppState, window_size: (f32, f32), system_scale: f32) -> El 
         .instant_entrances()
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
-        .child(body);
+        .child(body)
+        .child(window_controls_bar(t, show_controls, maximized));
 
     if s.palette_open {
         root = root.child(crate::palette::palette_view(s));
@@ -1700,7 +1794,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .h_full()
         .fill(theme.bg)
         .items_center()
-        .pt(20.0)
+        .pt(TITLEBAR_HEIGHT)
         .transition(Transition::none())
         .child(nav_bar);
 

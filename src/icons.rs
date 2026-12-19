@@ -131,3 +131,27 @@ pub static GIT_BRANCH: Icon = Icon {
     view: 24.0,
     body: r#"<path d="M6 3v12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="6" r="3" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="18" r="3" stroke="currentColor" stroke-width="2"/><path d="M18 9a9 9 0 0 1-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
 };
+
+pub static WINDOW_MINIMIZE: Icon = Icon {
+    name: "pace-win-minimize",
+    view: 24.0,
+    body: r#"<path d="M7 12h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
+};
+
+pub static WINDOW_MAXIMIZE: Icon = Icon {
+    name: "pace-win-maximize",
+    view: 24.0,
+    body: r#"<rect x="6.5" y="6.5" width="11" height="11" rx="1.5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>"#,
+};
+
+pub static WINDOW_RESTORE: Icon = Icon {
+    name: "pace-win-restore",
+    view: 24.0,
+    body: r#"<path d="M9.5 6.5h7a1 1 0 0 1 1 1v7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="6.5" y="9.5" width="8" height="8" rx="1.2" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>"#,
+};
+
+pub static WINDOW_CLOSE: Icon = Icon {
+    name: "pace-win-close",
+    view: 24.0,
+    body: r#"<path d="M7.5 7.5l9 9M16.5 7.5l-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
+};
