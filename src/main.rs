@@ -1010,6 +1010,9 @@ fn main() {
     };
     let titlebar = rune::Titlebar::new(views::TITLEBAR_HEIGHT)
         .own_frame(true)
-        .controls(cfg!(target_os = "macos"));
-    rune::App::new(spec).titlebar(titlebar).run();
+        .controls(!cfg!(target_os = "linux"));
+    rune::App::new(spec)
+        .titlebar(titlebar)
+        .color_scheme(rune::ColorScheme::Dark)
+        .run();
 }

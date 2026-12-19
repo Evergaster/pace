@@ -292,7 +292,7 @@ pub fn app_view(
 ) -> El {
     let t = s.theme();
     let win_w = window_size.0.max(640.0);
-    let show_controls = insets.leading <= 0.0 && insets.trailing <= 0.0;
+    let show_controls = cfg!(target_os = "linux") && insets.leading <= 0.0 && insets.trailing <= 0.0;
     let body = match s.page {
         Page::Typing | Page::Results => {
             let is_typing = s.page == Page::Typing;
