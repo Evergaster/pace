@@ -1455,7 +1455,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         setting_row(
             "row-sound",
             "Sound pack",
-            "Mechanical switch clicks — plays a sample on change",
+            "Mechanical switch clicks, plays a sample on change",
             dropdown_trigger("dd-sound", "sound", dd_open("sound"), None, lbl, &sp),
             &sp,
         )
@@ -1939,7 +1939,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                         None,
                     ),
                     crate::updater::UpdateStatus::Available(info) => (
-                        format!("v{} is available — run `pace update`", info.version),
+                        format!("v{} is available (run `pace update`)", info.version),
                         "Release notes",
                         Some(info.html_url.clone()),
                     ),

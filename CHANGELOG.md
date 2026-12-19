@@ -2,10 +2,11 @@
 
 ## 0.1.0
 
-- Fluid smooth caret with subtle motion blur and soft rolling line scroll.
+- First Linux release (Wayland/X11, Vulkan), built in Rust + Rune for zero-lag GPU rendering.
+- Fluid smooth caret with subtle motion blur, soft line scroll, and Line, Block, or Underline styles.
+- Live system monospace font picker with glyph-width measurement and Knuth-Plass balanced Justify.
 - Split borderless mode bar, optional shortcut hints, and focus-mode fade while typing.
-- System monospace font picker with exact glyph-width measurement and balanced Justify alignment.
-- Pure-Rust cross-platform switch audio (cpal) with NovelKeys Cream and Akko Lavender packs.
-- Searchable Settings, Command Palette (Tab / Ctrl+K), Results chart, and SQLite Stats dashboard.
-- Floating GTK/Qt-style window controls on Linux and native controls on macOS and Windows.
-- One-command Linux installer, pace update CLI, background update check, and What's new dialog.
+- Instant Tab / Ctrl+K command palette and searchable two-column Settings.
+- Pure-Rust mechanical switch audio (cpal / PipeWire & ALSA) with two embedded switch packs.
+- Bundled SQLite stats: interactive chart, 52-week heatmap, split PBs, practice mode, and CSV export.
+- Frameless GTK/Qt-style Linux controls, 13 themes, Auto OS scaling, and pace update CLI.

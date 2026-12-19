@@ -378,7 +378,7 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
     };
     let thumb_x = if show_after { 17.0 } else { 3.0 };
 
-    let mut list = col().w_full().gap(10.0);
+    let mut list = col().w_full().gap(8.0);
     for item in entry.items {
         list = list.child(
             row()
@@ -405,11 +405,11 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
 
     let card = col()
         .key("changelog-card")
-        .w(500.0)
-        .max_w(500.0)
+        .w(540.0)
+        .max_w(540.0)
         .px(22.0)
-        .py(20.0)
-        .gap(18.0)
+        .py(18.0)
+        .gap(16.0)
         .radius(12.0)
         .fill(theme.card_bg)
         .box_shadow(modal_ring(theme.border))

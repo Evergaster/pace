@@ -286,7 +286,7 @@ pub fn run_cli_update() -> Result<(), String> {
             .ok_or_else(|| format!("checksum entry for {asset} not found"))?;
         let actual = compute_sha256(&archive)?;
         if expected != actual {
-            return Err("SHA-256 checksum mismatch — aborting update".to_owned());
+            return Err("SHA-256 checksum mismatch, aborting update".to_owned());
         }
 
         let untar = Command::new("tar")

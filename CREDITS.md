@@ -32,6 +32,6 @@ Assets, formulas, and design inspiration from Monkeytype:
 
 ## Core Libraries
 
-- **Rune:** [anomalyco/rune](https://github.com/anomalyco/rune) — GPU-accelerated native Rust UI runtime.
+- **Rune:** [anomalyco/rune](https://github.com/anomalyco/rune): GPU-accelerated native Rust UI runtime.
 - **SQLite3 / rusqlite:** D. Richard Hipp / SQLite Consortium (Public Domain) and rusqlite contributors (MIT).
-- **cpal:** RustAudio contributors (Apache-2.0) — cross-platform audio output.
+- **cpal:** RustAudio contributors (Apache-2.0): cross-platform audio output.
