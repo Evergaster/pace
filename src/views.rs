@@ -187,7 +187,6 @@ pub fn app_view(s: &AppState, window_size: (f32, f32), system_scale: f32) -> El 
             } else {
                 results_page(s, win_w, t)
             };
-            let interactive = s.engine.state == EngineState::Idle || !is_typing;
             let mut shell = col()
                 .key("arena-shell")
                 .w_full()
@@ -202,44 +201,7 @@ pub fn app_view(s: &AppState, window_size: (f32, f32), system_scale: f32) -> El 
             if is_typing {
                 shell = shell.child(mode_bar_view(s, t));
             }
-            shell = shell.child(content.grow(1.0).min_h(0.0));
-
-            if win_w >= 820.0 && is_typing {
-                let mut stats_btn = el()
-                    .key("arena-stats-btn")
-                    .size(36.0, 36.0)
-                    .radius(8.0)
-                    .center()
-                    .cursor(if interactive { Cursor::Pointer } else { Cursor::Default })
-                    .child(icon(&icons::CHART, 16.0).color(t.text_subtle));
-                let mut settings_btn = el()
-                    .key("arena-settings-btn")
-                    .size(36.0, 36.0)
-                    .radius(8.0)
-                    .center()
-                    .cursor(if interactive { Cursor::Pointer } else { Cursor::Default })
-                    .child(icon(&icons::SETTINGS, 16.0).color(t.text_subtle));
-                if interactive {
-                    stats_btn = tactile(stats_btn)
-                        .hover(Color::WHITE.alpha(0.06))
-                        .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx));
-                    settings_btn = tactile(settings_btn)
-                        .hover(Color::WHITE.alpha(0.06))
-                        .on_press(|s: &mut AppState, tx: &mut Tx| s.show_settings(tx));
-                }
-                shell = shell.child(
-                    row()
-                        .key("arena-corner-actions")
-                        .gap(4.0)
-                        .items_center()
-                        .opacity(if interactive { 0.72 } else { 0.0 })
-                        .opacity_motion(Curve::tween(0.18, EASE_OUT))
-                        .pin(None, Some(28.0), Some(24.0), None)
-                        .child(stats_btn)
-                        .child(settings_btn),
-                );
-            }
-            shell
+            shell.child(content.grow(1.0).min_h(0.0))
         }
         Page::Stats => stats_page(s, win_w, t),
         Page::Settings => crate::settings::settings_page(s, win_w, system_scale, t),
@@ -268,115 +230,60 @@ fn mode_button(
     active: bool,
     interactive: bool,
     fixed_w: Option<f32>,
-    icon: Option<El>,
+    ic: Option<&'static Icon>,
     theme: &Theme,
 ) -> El {
     let fg = if active { theme.accent } else { theme.text_muted };
-    let weight = if active { 700.0 } else { 500.0 };
+    let hover_fg = if active { theme.accent } else { theme.text };
+    let weight = if active { 600.0 } else { 500.0 };
     let mut b = row()
         .key(key)
-        .h(28.0)
-        .px(8.0)
+        .h(24.0)
+        .px(7.0)
         .gap(5.0)
         .radius(4.0)
         .items_center()
         .cursor(if interactive { Cursor::Pointer } else { Cursor::Default });
     if interactive {
-        b = b.hover(Color::WHITE.alpha(0.05));
+        b = b.hover_group_pointer();
     }
     if let Some(w) = fixed_w {
         b = b.w(w).px(0.0).justify_center();
     }
-    if let Some(ic) = icon {
-        b = b.child(ic);
+    if let Some(ic_def) = ic {
+        let mut ic_el = icon(ic_def, 12.0).color(fg);
+        if interactive {
+            ic_el = ic_el.group_color(hover_fg);
+        }
+        b = b.child(ic_el);
     }
     let style = if fixed_w.is_some() {
-        TextStyle::new(14.0, weight).features("'tnum' 1")
+        TextStyle::new(12.0, weight).features("'tnum' 1")
     } else {
-        TextStyle::new(14.0, weight)
+        TextStyle::new(12.0, weight)
     };
-    b.child(text(label.to_owned()).font(style).color(fg))
+    let mut lbl = text(label.to_owned()).font(style).color(fg).nowrap();
+    if interactive {
+        lbl = lbl.group_color(hover_fg);
+    }
+    b.child(lbl)
+}
+
+fn mode_group_pill(key: &'static str, theme: &Theme) -> El {
+    row()
+        .key(key)
+        .px(8.0)
+        .py(4.0)
+        .gap(2.0)
+        .radius(7.0)
+        .items_center()
+        .fill(theme.card_hover_bg)
 }
 
 fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     let interactive = s.engine.state == EngineState::Idle || s.page == Page::Results;
     let words_active = s.engine.mode == TestMode::Words;
     let time_active = s.engine.mode == TestMode::Time;
-
-    let mut words_btn = mode_button(
-        "mode-words".to_owned(),
-        "words",
-        words_active,
-        interactive,
-        None,
-        Some(icon(&icons::TYPE, 14.0).color(if words_active { theme.accent } else { theme.text_muted })),
-        theme,
-    );
-    let mut time_btn = mode_button(
-        "mode-time".to_owned(),
-        "time",
-        time_active,
-        interactive,
-        None,
-        Some(icon(&icons::CLOCK, 14.0).color(if time_active { theme.accent } else { theme.text_muted })),
-        theme,
-    );
-    if interactive {
-        words_btn = words_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Words, tx));
-        time_btn = time_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Time, tx));
-    }
-
-    let mut bar = row()
-        .key("mode-capsule")
-        .px(8.0)
-        .py(4.0)
-        .gap(8.0)
-        .radius(8.0)
-        .items_center()
-        .fill(Color::BLACK.alpha(0.25))
-        .border(1.0, Color::WHITE.alpha(0.082))
-        .opacity(if interactive { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.18, EASE_OUT))
-        .child(words_btn)
-        .child(time_btn)
-        .child(el().w(1.0).h(14.0).fill(Color::WHITE.alpha(0.125)));
-
-    if words_active {
-        for &limit in &WORD_LIMITS {
-            let active = s.config.word_limit == limit;
-            let mut btn = mode_button(
-                format!("word-limit-{limit}"),
-                &limit.to_string(),
-                active,
-                interactive,
-                Some(40.0),
-                None,
-                theme,
-            );
-            if interactive {
-                btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx));
-            }
-            bar = bar.child(btn);
-        }
-    } else {
-        for &limit in &TIME_LIMITS {
-            let active = s.config.time_limit == limit;
-            let mut btn = mode_button(
-                format!("time-limit-{limit}"),
-                &limit.to_string(),
-                active,
-                interactive,
-                Some(40.0),
-                None,
-                theme,
-            );
-            if interactive {
-                btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx));
-            }
-            bar = bar.child(btn);
-        }
-    }
-
     let punc_on = s.engine.punctuation_enabled;
     let num_on = s.engine.numbers_enabled;
 
@@ -386,7 +293,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         punc_on,
         interactive,
         None,
-        Some(icon(&icons::PUNCTUATION, 14.0).color(if punc_on { theme.accent } else { theme.text_muted })),
+        Some(&icons::PUNCTUATION),
         theme,
     );
     let mut num_btn = mode_button(
@@ -395,17 +302,87 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         num_on,
         interactive,
         None,
-        Some(icon(&icons::NUMBERS, 14.0).color(if num_on { theme.accent } else { theme.text_muted })),
+        Some(&icons::NUMBERS),
+        theme,
+    );
+    let mut words_btn = mode_button(
+        "mode-words".to_owned(),
+        "words",
+        words_active,
+        interactive,
+        None,
+        Some(&icons::TYPE),
+        theme,
+    );
+    let mut time_btn = mode_button(
+        "mode-time".to_owned(),
+        "time",
+        time_active,
+        interactive,
+        None,
+        Some(&icons::CLOCK),
         theme,
     );
     if interactive {
         punc_btn = punc_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_punctuation(tx));
         num_btn = num_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_numbers(tx));
+        words_btn = words_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Words, tx));
+        time_btn = time_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Time, tx));
     }
 
-    bar.child(el().w(1.0).h(14.0).fill(Color::WHITE.alpha(0.125)))
+    let mods_group = mode_group_pill("mode-group-mods", theme)
         .child(punc_btn)
-        .child(num_btn)
+        .child(num_btn);
+    let mode_group = mode_group_pill("mode-group-mode", theme)
+        .child(words_btn)
+        .child(time_btn);
+
+    let mut limits_group = mode_group_pill("mode-group-limits", theme);
+    if words_active {
+        for &limit in &WORD_LIMITS {
+            let active = s.config.word_limit == limit;
+            let mut btn = mode_button(
+                format!("word-limit-{limit}"),
+                &limit.to_string(),
+                active,
+                interactive,
+                Some(30.0),
+                None,
+                theme,
+            );
+            if interactive {
+                btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx));
+            }
+            limits_group = limits_group.child(btn);
+        }
+    } else {
+        for &limit in &TIME_LIMITS {
+            let active = s.config.time_limit == limit;
+            let mut btn = mode_button(
+                format!("time-limit-{limit}"),
+                &limit.to_string(),
+                active,
+                interactive,
+                Some(30.0),
+                None,
+                theme,
+            );
+            if interactive {
+                btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx));
+            }
+            limits_group = limits_group.child(btn);
+        }
+    }
+
+    row()
+        .key("mode-capsule")
+        .gap(12.0)
+        .items_center()
+        .opacity(if interactive { 1.0 } else { 0.0 })
+        .opacity_motion(Curve::tween(0.18, EASE_OUT))
+        .child(mods_group)
+        .child(mode_group)
+        .child(limits_group)
 }
 
 fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
@@ -494,16 +471,17 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     let canvas = typing_canvas(s, &cache, arena_w, effective_margin, theme);
 
-    let footer = row()
-        .key("typing-footer")
-        .gap(20.0)
+    let keytips = col()
+        .key("typing-keytips")
+        .gap(7.0)
+        .pb(24.0)
         .items_center()
-        .opacity(if is_idle { 0.65 } else { 0.25 })
+        .opacity(if is_idle { 1.0 } else { 0.0 })
         .opacity_motion(Curve::tween(0.18, EASE_OUT))
-        .child(key_hint("tab", "command palette", theme))
-        .child(key_hint("shift+tab", "next theme", theme))
-        .child(key_hint("esc", "restart", theme))
-        .child(key_hint("ctrl+,", "settings", theme));
+        .child(key_hint("esc", "restart test", theme))
+        .child(key_hint("tab", "command palette", theme));
+
+    let footer = app_footer("typing-footer", win_w, is_idle, theme);
 
     col()
         .key("typing-page")
@@ -521,6 +499,7 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .child(canvas),
         )
         .child(spacer())
+        .child(keytips)
         .child(footer)
 }
 
@@ -967,54 +946,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             ),
         );
 
-    let theme_label = theme.name.to_lowercase();
-    let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
-    let footer_w = (win_w - 160.0).max(content_w);
-    let footer = row()
-        .key("results-footer")
-        .w(footer_w)
-        .items_center()
-        .justify_between()
-        .child(
-            row()
-                .gap(12.0)
-                .items_center()
-                .child(
-                    footer_link("footer-palette", &icons::COMMAND, "palette", theme)
-                        .on_press(|s: &mut AppState, tx: &mut Tx| s.open_palette(tx)),
-                )
-                .child(
-                    footer_link("footer-stats", &icons::CHART, "stats", theme)
-                        .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx)),
-                )
-                .child(
-                    footer_link("footer-settings", &icons::SETTINGS, "settings", theme)
-                        .on_press(|s: &mut AppState, tx: &mut Tx| s.show_settings(tx)),
-                )
-                .child(
-                    footer_link("footer-shortcuts", &icons::KEYBOARD, "shortcuts", theme)
-                        .on_press(|s: &mut AppState, tx: &mut Tx| {
-                            s.show_settings(tx);
-                            s.set_settings_category("shortcuts", tx);
-                        }),
-                ),
-        )
-        .child(
-            row()
-                .gap(12.0)
-                .items_center()
-                .child(
-                    footer_link("footer-theme", &icons::PALETTE, &theme_label, theme)
-                        .on_press(|s: &mut AppState, _tx: &mut Tx| s.next_theme()),
-                )
-                .child(
-                    footer_link("footer-version", &icons::GIT_BRANCH, &version_label, theme)
-                        .on_press(|s: &mut AppState, tx: &mut Tx| {
-                            s.show_settings(tx);
-                            s.set_settings_category("about", tx);
-                        }),
-                ),
-        );
+    let footer = app_footer("results-footer", win_w, true, theme);
 
     let pb_ref = if s.engine.is_practice {
         0.0
@@ -1829,41 +1761,107 @@ fn result_icon_btn(
     })
 }
 
-fn footer_link(key: &'static str, ic: &'static Icon, label: &str, theme: &Theme) -> El {
+fn app_footer(key: &'static str, win_w: f32, interactive: bool, theme: &Theme) -> El {
+    let content_w = (win_w - 96.0).clamp(620.0, 1020.0);
+    let footer_w = (win_w - 160.0).max(content_w);
+    let theme_label = theme.name.to_lowercase();
+    let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
+
+    let mut palette_btn = footer_link("footer-palette", &icons::COMMAND, "palette", interactive, theme);
+    let mut stats_btn = footer_link("footer-stats", &icons::CHART, "stats", interactive, theme);
+    let mut settings_btn = footer_link("footer-settings", &icons::SETTINGS, "settings", interactive, theme);
+    let mut shortcuts_btn = footer_link("footer-shortcuts", &icons::KEYBOARD, "shortcuts", interactive, theme);
+    let mut theme_btn = footer_link("footer-theme", &icons::PALETTE, &theme_label, interactive, theme);
+    let mut version_btn = footer_link("footer-version", &icons::GIT_BRANCH, &version_label, interactive, theme);
+
+    if interactive {
+        palette_btn = palette_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.open_palette(tx));
+        stats_btn = stats_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx));
+        settings_btn = settings_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.show_settings(tx));
+        shortcuts_btn = shortcuts_btn.on_press(|s: &mut AppState, tx: &mut Tx| {
+            s.show_settings(tx);
+            s.set_settings_category("shortcuts", tx);
+        });
+        theme_btn = theme_btn.on_press(|s: &mut AppState, _tx: &mut Tx| s.next_theme());
+        version_btn = version_btn.on_press(|s: &mut AppState, tx: &mut Tx| {
+            s.show_settings(tx);
+            s.set_settings_category("about", tx);
+        });
+    }
+
     row()
+        .key(key)
+        .w(footer_w)
+        .items_center()
+        .justify_between()
+        .opacity(if interactive { 1.0 } else { 0.0 })
+        .opacity_motion(Curve::tween(0.18, EASE_OUT))
+        .child(
+            row()
+                .gap(12.0)
+                .items_center()
+                .child(palette_btn)
+                .child(stats_btn)
+                .child(settings_btn)
+                .child(shortcuts_btn),
+        )
+        .child(
+            row()
+                .gap(12.0)
+                .items_center()
+                .child(theme_btn)
+                .child(version_btn),
+        )
+}
+
+fn footer_link(
+    key: &'static str,
+    ic: &'static Icon,
+    label: &str,
+    interactive: bool,
+    theme: &Theme,
+) -> El {
+    let mut ic_el = icon(ic, 13.0).color(theme.text_subtle);
+    let mut lbl = text(label.to_owned())
+        .font(TextStyle::new(12.0, 500.0))
+        .color(theme.text_subtle)
+        .nowrap();
+    let mut r = row()
         .key(key)
         .px(6.0)
         .py(4.0)
         .gap(6.0)
         .radius(4.0)
         .items_center()
-        .cursor(Cursor::Pointer)
-        .hover_group_pointer()
-        .child(
-            icon(ic, 13.0)
-                .color(theme.text_subtle)
-                .group_color(theme.text),
-        )
-        .child(
-            text(label.to_owned())
-                .font(TextStyle::new(12.0, 500.0))
-                .color(theme.text_subtle)
-                .group_color(theme.text)
-                .nowrap(),
-        )
+        .cursor(if interactive { Cursor::Pointer } else { Cursor::Default });
+    if interactive {
+        r = r.hover_group_pointer();
+        ic_el = ic_el.group_color(theme.text);
+        lbl = lbl.group_color(theme.text);
+    }
+    r.child(ic_el).child(lbl)
 }
 
 fn key_hint(key: &str, desc: &str, theme: &Theme) -> El {
     row()
-        .gap(6.0)
+        .gap(7.0)
         .items_center()
         .child(
-            el().px(7.0)
+            el().px(5.0)
                 .py(2.0)
-                .radius(4.0)
-                .fill(theme.surface)
-                .border(1.0, theme.border)
-                .child(text(key.to_owned()).font(TextStyle::new(12.0, 600.0)).color(theme.text_subtle)),
+                .radius(3.0)
+                .fill(theme.text_subtle)
+                .child(
+                    text(key.to_owned())
+                        .font(TextStyle::new(10.0, 600.0).lh(11.0))
+                        .color(theme.bg)
+                        .nowrap(),
+                ),
         )
-        .child(text(desc.to_owned()).font(TextStyle::new(13.0, 400.0)).color(theme.text_muted))
+        .child(
+            text(format!("- {desc}"))
+                .font(TextStyle::new(11.5, 400.0))
+                .color(theme.text_subtle)
+                .nowrap(),
+        )
 }
