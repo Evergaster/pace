@@ -1,0 +1,118 @@
+<div align="center">
+  <img src="assets/pace.png" alt="Pace" width="128" height="128" />
+
+  # Pace
+
+  **A minimalistic, keyboard-centric typing experience**
+
+  GPU-accelerated desktop app written in Rust with [Rune](https://github.com/anomalyco/rune), inspired by [Monkeytype](https://monkeytype.com).
+  Rebuilt from the [original Vala/GTK4 app](https://github.com/fahadshahbaz/pace-vala) for a fast, native, cross-platform foundation across Linux, macOS, and Windows.
+</div>
+
+## Features
+
+- **Keyboard-Centric Workflow**: Control modes, themes, languages, and actions from the floating Command Palette (`Tab` or `Ctrl+K`) without leaving the home row.
+- **GPU-Accelerated Typing Canvas**: 3-line rolling paragraph layout with crisp subpixel typography, smooth caret glide, and Line, Block, or Underline cursor styles.
+- **Modes & Modifiers**:
+  - Word limits: `10`, `25`, `50`, `100` words.
+  - Timed limits: `15`, `30`, `60`, `120` seconds.
+  - Punctuation modifier: capitalization, periods, commas, quotes, and semicolons.
+  - Numbers modifier: real-world numeric tokens interspersed naturally.
+  - Minimum accuracy fail threshold: `Off`, `90%`, `95%`, `98%`, `100%`.
+  - Embedded dictionaries: `English 200`, `English 1k`, `English 5k`, and `English 10k`.
+- **Minimal Results & Stats Dashboard**:
+  - Clean Results view showing Net WPM, inline PB badge, Accuracy, interactive WPM/Raw/error chart, character breakdown (`ok / err / ext / miss`), Consistency, and Time.
+  - Full Stats dashboard with overview strip, split `words` / `time` personal bests, 52-week activity heatmap, Momentum & History tables, filter pills, and CSV export stored locally in SQLite.
+  - Targeted practice: press `p` on the Results screen to immediately drill missed words.
+- **Searchable Settings**:
+  - Centered two-column layout with instant cross-category search, `Preferences`, `Appearance`, `Typing`, `Sound`, `Shortcuts`, and `About`.
+  - Live Caret Style preview cards, anchored theme and option dropdowns, round pill toggles, and 5-stop stepped sliders for **Font size** and **Volume**.
+- **Themes & Display Scaling**:
+  - 13 built-in themes with contrast-safe ink tokens: Serika Dark, Tokyo Night, Catppuccin Mocha, One Dark Pro, Dracula, Nord, Gruvbox Dark, Rosé Pine, GitHub Dark, Iceberg Dark, Lime, Superuser, and Terminal.
+  - Automatic OS text-size scaling (`Auto`) plus manual `UI scale` overrides (`100%`, `110%`, `125%`, `150%`) via device-scale zoom so glyphs, icons, and hairlines stay razor-sharp.
+  - Arena font scaling from `26px` to `52px`, configurable alignment (`Left`, `Center`, `Right`, `Justify`), and width presets (`Normal`, `Wide`, `Max`).
+- **Mechanical Audio Feedback**: Authentic NovelKeys Cream and Akko Lavender switch packs with embedded WAV assets and a low-latency threaded audio backend (`libpulse` on Linux; builds cleanly without sound if `libpulse` is unavailable).
+
+## Keybindings
+
+### Global
+
+- `Ctrl+,`: Open or close Settings
+- `Shift+Tab`: Cycle to next theme
+- `Ctrl+=` / `Ctrl+-` / `Ctrl+0`: Increase, decrease, or reset typing font size
+
+### While Typing
+
+- `Tab` or `Ctrl+K`: Open Command Palette
+- `Escape`: Restart test with new words
+- `Ctrl+Backspace`: Delete entire word
+- `Backspace`: Delete character
+
+### On Results Screen
+
+- `Enter`: Repeat same test
+- `Escape`: Start new test
+- `p`: Practice missed words
+- `s`: Open Stats dashboard
+
+### In Settings
+
+- `Escape`: Close open dropdown, clear search query, or return to app
+
+## Building from Source
+
+### Prerequisites
+
+- Rust **nightly** toolchain (pinned via `rust-toolchain.toml`)
+- A C compiler (`clang` or `$CC`) and `pkg-config`
+- SQLite3 and (optional, for Linux keystroke audio) `libpulse`
+
+**Arch Linux / CachyOS:**
+```sh
+sudo pacman -S rustup clang pkgconf sqlite libpulse
+```
+
+**Fedora:**
+```sh
+sudo dnf install clang pkgconf-pkg-config sqlite-devel pulseaudio-libs-devel
+```
+
+**Ubuntu / Debian:**
+```sh
+sudo apt install clang pkg-config libsqlite3-dev libpulse-dev
+```
+
+> **Platform status:** Linux (Wayland/Vulkan) is the primary tested target today. Moving to Rust + Rune gives Pace a cross-platform UI foundation for macOS and Windows; platform-specific audio backends and packaging are planned next.
+
+### Build & Run
+
+```sh
+# Debug build and run
+cargo run
+
+# Lean release build (without devtools)
+cargo build --release --no-default-features
+./target/release/pace
+```
+
+### Tests & Lint
+
+```sh
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+## Configuration & Data
+
+Pace uses the same paths as `pace-vala`, so existing configs and test history carry over automatically:
+
+- Config file: `~/.config/pace/config.ini`
+- Stats database: `~/.local/share/pace/pace.db`
+
+## Acknowledgements & Credits
+
+Heavily inspired by [Monkeytype](https://monkeytype.com) and its community. Detailed attribution for audio recordings, dictionaries, icons, and libraries is in [CREDITS.md](CREDITS.md).
+
+## License
+
+Pace is free software licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0).
