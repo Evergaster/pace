@@ -510,7 +510,8 @@ fn stepped_slider(
                 .child(
                     text(desc.to_owned())
                         .font(mono(sp, 11.5, 400.0).lh(17.0))
-                        .color(sp.muted),
+                        .color(sp.muted)
+                        .wrap(),
                 ),
         )
         .child(scale)
@@ -538,7 +539,8 @@ fn setting_row(key: &'static str, title: &str, desc: &str, control: El, sp: &Set
                 .child(
                     text(desc.to_owned())
                         .font(mono(sp, 11.5, 400.0).lh(17.0))
-                        .color(sp.muted),
+                        .color(sp.muted)
+                        .wrap(),
                 ),
         )
         .child(row().shrink().items_center().justify_end().child(control))
@@ -571,7 +573,8 @@ fn setting_row_wrap(
                 .child(
                     text(desc.to_owned())
                         .font(mono(sp, 11.5, 400.0).lh(17.0))
-                        .color(sp.muted),
+                        .color(sp.muted)
+                        .wrap(),
                 ),
         )
         .child(row().w_full().justify_end().child(control))
@@ -1915,10 +1918,23 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                         setting_row(
                             "row-config-path",
                             "Config file",
-                            &s.config.path.display().to_string(),
+                            &{
+                                let full = s.config.path.display().to_string();
+                                if let Some(home) = std::env::var_os("HOME") {
+                                    let home_s = home.to_string_lossy();
+                                    if let Some(rest) = full.strip_prefix(home_s.as_ref()) {
+                                        format!("~{rest}")
+                                    } else {
+                                        full
+                                    }
+                                } else {
+                                    full
+                                }
+                            },
                             text("config.ini")
                                 .font(mono(&sp, 11.5, 500.0))
-                                .color(sp.muted),
+                                .color(sp.muted)
+                                .nowrap(),
                             &sp,
                         ),
                     ],
