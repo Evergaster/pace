@@ -12,7 +12,8 @@
 ## Features
 
 - **Keyboard-Centric Workflow**: Control modes, themes, languages, and actions from the floating Command Palette (`Tab` or `Ctrl+K`) without leaving the home row.
-- **GPU-Accelerated Typing Canvas**: 3-line rolling paragraph layout with crisp subpixel typography, smooth caret glide, and Line, Block, or Underline cursor styles.
+- **GPU-Accelerated Typing Canvas**: 3-line rolling paragraph layout with crisp subpixel typography, fluid smooth caret glide with subtle motion blur, soft line scroll transitions with edge fades, and Line, Block, or Underline cursor styles.
+- **Minimal Interface & Native Window Chrome**: Split borderless mode bar, optional stacked shortcut hints (`esc` / `tab`, toggleable in Settings), focus-mode fade while typing, floating circular GTK/Qt-style window controls on Linux, and native caption controls on macOS and Windows.
 - **Modes & Modifiers**:
   - Word limits: `10`, `25`, `50`, `100` words.
   - Timed limits: `15`, `30`, `60`, `120` seconds.
@@ -21,16 +22,17 @@
   - Minimum accuracy fail threshold: `Off`, `90%`, `95%`, `98%`, `100%`.
   - Embedded dictionaries: `English 200`, `English 1k`, `English 5k`, and `English 10k`.
 - **Minimal Results & Stats Dashboard**:
-  - Clean Results view showing Net WPM, inline PB badge, Accuracy, interactive WPM/Raw/error chart, character breakdown (`ok / err / ext / miss`), Consistency, and Time.
+  - Clean Results view showing Net WPM, inline PB badge, Accuracy, interactive WPM/Raw/error chart, character breakdown (`ok / err / ext / miss`), Consistency, Time, icon actions, and themed footer.
   - Full Stats dashboard with overview strip, split `words` / `time` personal bests, 52-week activity heatmap, Momentum & History tables, filter pills, and CSV export stored locally in SQLite.
   - Targeted practice: press `p` on the Results screen to immediately drill missed words.
 - **Searchable Settings**:
   - Centered two-column layout with instant cross-category search, `Preferences`, `Appearance`, `Typing`, `Sound`, `Shortcuts`, and `About`.
-  - Live Caret Style preview cards, anchored theme and option dropdowns, round pill toggles, and 5-stop stepped sliders for **Font size** and **Volume**.
-- **Themes & Display Scaling**:
+  - Live Caret Style preview cards, anchored theme/font/option dropdowns, round pill toggles (including `Shortcut hints`), and 5-stop stepped sliders for **Font size** and **Volume**.
+- **Themes, Fonts & Display Scaling**:
   - 13 built-in themes with contrast-safe ink tokens: Serika Dark, Tokyo Night, Catppuccin Mocha, One Dark Pro, Dracula, Nord, Gruvbox Dark, Rosé Pine, GitHub Dark, Iceberg Dark, Lime, Superuser, and Terminal.
+  - Live system monospace **Font family** picker (defaulting to `JetBrainsMono Nerd Font`) with TTF/OTF/TTC advance-width measurement so the caret and line layout stay pixel-locked for any chosen font.
   - Automatic OS text-size scaling (`Auto`) plus manual `UI scale` overrides (`100%`, `110%`, `125%`, `150%`) via device-scale zoom so glyphs, icons, and hairlines stay razor-sharp.
-  - Arena font scaling from `26px` to `52px`, configurable alignment (`Left`, `Center`, `Right`, `Justify`), and width presets (`Normal`, `Wide`, `Max`).
+  - Arena font scaling from `26px` to `52px`, configurable alignment (`Left`, `Center`, `Right`, and Knuth-Plass balanced `Justify`), and width presets (`Normal`, `Wide`, `Max`).
 - **Mechanical Audio Feedback**: Authentic NovelKeys Cream and Akko Lavender switch packs with embedded WAV assets and a low-latency threaded audio backend (`libpulse` on Linux; builds cleanly without sound if `libpulse` is unavailable).
 
 ## Keybindings
@@ -65,7 +67,7 @@
 
 - Rust **nightly** toolchain (pinned via `rust-toolchain.toml`)
 - A C compiler (`clang` or `$CC`) and `pkg-config`
-- SQLite3 and (optional, for Linux keystroke audio) `libpulse`
+- SQLite3, `fontconfig` (optional on Linux for discovering system monospace fonts), and `libpulse` (optional on Linux for keystroke audio)
 
 **Arch Linux / CachyOS:**
 ```sh
@@ -111,7 +113,7 @@ Pace uses the same paths as `pace-vala`, so existing configs and test history ca
 
 ## Acknowledgements & Credits
 
-Heavily inspired by [Monkeytype](https://monkeytype.com) and its community. Detailed attribution for audio recordings, dictionaries, icons, and libraries is in [CREDITS.md](CREDITS.md).
+Heavily inspired by [Monkeytype](https://monkeytype.com) and its community. Detailed attribution for audio recordings, dictionaries, icons, fonts, algorithms, and libraries is in [CREDITS.md](CREDITS.md).
 
 ## License
 
