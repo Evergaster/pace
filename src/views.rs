@@ -19,7 +19,7 @@ use crate::{AppState, Page};
 const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
 const CARET_SPRING: Spring = Spring::new(0.115, 0.0);
 const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
-pub const TITLEBAR_HEIGHT: f32 = 34.0;
+pub const TITLEBAR_HEIGHT: f32 = 40.0;
 
 fn tactile(e: El) -> El {
     e.press_scale(0.97).press_motion(
@@ -209,8 +209,8 @@ fn win_control_btn(
 ) -> El {
     tactile(
         el().key(key)
-            .size(24.0, 24.0)
-            .radius(12.0)
+            .size(28.0, 28.0)
+            .radius(14.0)
             .center()
             .cursor(Cursor::Pointer)
             .label(label)
@@ -219,8 +219,8 @@ fn win_control_btn(
             .hover_group_pointer()
             .transition(Transition::none())
             .child(
-                icon(ic, 12.0)
-                    .color(theme.text_subtle)
+                icon(ic, 16.0)
+                    .color(theme.text_muted)
                     .group_color(hover_fg),
             )
             .on_press(on_press),
@@ -232,7 +232,7 @@ fn window_controls_bar(theme: &Theme, show_buttons: bool, maximized: bool) -> El
         .key("window-drag-strip")
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .h(TITLEBAR_HEIGHT)
-        .px(10.0)
+        .px(12.0)
         .items_center()
         .justify_end()
         .window_drag();
