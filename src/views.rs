@@ -492,6 +492,9 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .h(36.0)
         .items_center()
         .justify_center()
+        .transition(Transition::none())
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .child(hud_el);
 
     let canvas = typing_canvas(s, &cache, arena_w, effective_margin, theme);

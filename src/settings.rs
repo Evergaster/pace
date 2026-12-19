@@ -1021,10 +1021,14 @@ fn build_dropdown_menu(
         list = list.child(opt);
     }
 
+    let max_menu_h = match dd_id {
+        "font_family" | "theme" => 212.0,
+        _ => 456.0,
+    };
     let menu = col()
         .key("settings-dd-menu")
         .w(width)
-        .max_h(456.0)
+        .max_h(max_menu_h)
         .padding(4.0)
         .radius(8.0)
         .fill(sp.layer2)
