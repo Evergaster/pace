@@ -33,7 +33,7 @@
   - Live system monospace **Font family** picker (defaulting to `JetBrainsMono Nerd Font`) with TTF/OTF/TTC advance-width measurement so the caret and line layout stay pixel-locked for any chosen font.
   - Automatic OS text-size scaling (`Auto`) plus manual `UI scale` overrides (`100%`, `110%`, `125%`, `150%`) via device-scale zoom so glyphs, icons, and hairlines stay razor-sharp.
   - Arena font scaling from `26px` to `52px`, configurable alignment (`Left`, `Center`, `Right`, and Knuth-Plass balanced `Justify`), and width presets (`Normal`, `Wide`, `Max`).
-- **Mechanical Audio Feedback**: Authentic NovelKeys Cream and Akko Lavender switch packs with embedded WAV assets and a low-latency threaded audio backend (`libpulse` on Linux; builds cleanly without sound if `libpulse` is unavailable).
+- **Mechanical Audio Feedback**: Authentic NovelKeys Cream and Akko Lavender switch packs with embedded WAV assets and a pure-Rust cross-platform audio backend (`cpal`: PipeWire/ALSA on Linux, CoreAudio on macOS, WASAPI on Windows).
 
 ## Keybindings
 
@@ -67,24 +67,24 @@
 
 - Rust **nightly** toolchain (pinned via `rust-toolchain.toml`)
 - A C compiler (`clang` or `$CC`) and `pkg-config`
-- SQLite3, `fontconfig` (optional on Linux for discovering system monospace fonts), and `libpulse` (optional on Linux for keystroke audio)
+- SQLite3 and `alsa-lib` development headers (on Linux, for `cpal` audio)
 
 **Arch Linux / CachyOS:**
 ```sh
-sudo pacman -S rustup clang pkgconf sqlite libpulse
+sudo pacman -S rustup clang pkgconf sqlite alsa-lib
 ```
 
 **Fedora:**
 ```sh
-sudo dnf install clang pkgconf-pkg-config sqlite-devel pulseaudio-libs-devel
+sudo dnf install clang pkgconf-pkg-config sqlite-devel alsa-lib-devel
 ```
 
 **Ubuntu / Debian:**
 ```sh
-sudo apt install clang pkg-config libsqlite3-dev libpulse-dev
+sudo apt install clang pkg-config libsqlite3-dev libasound2-dev
 ```
 
-> **Platform status:** Linux (Wayland/Vulkan) is the primary tested target today. Moving to Rust + Rune gives Pace a cross-platform UI foundation for macOS and Windows; platform-specific audio backends and packaging are planned next.
+> **Platform status:** Linux (Wayland/Vulkan) is the primary tested target today. Moving to Rust + Rune + `cpal` gives Pace a native cross-platform UI and audio foundation across Linux, macOS, and Windows.
 
 ### Build & Run
 
@@ -113,7 +113,7 @@ Pace uses the same paths as `pace-vala`, so existing configs and test history ca
 
 ## Acknowledgements & Credits
 
-Heavily inspired by [Monkeytype](https://monkeytype.com) and its community. Detailed attribution for audio recordings, dictionaries, icons, fonts, algorithms, and libraries is in [CREDITS.md](CREDITS.md).
+Heavily inspired by [Monkeytype](https://monkeytype.com) and its community. Detailed attribution for audio recordings, dictionaries, icons, and libraries is in [CREDITS.md](CREDITS.md).
 
 ## License
 
