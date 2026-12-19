@@ -322,6 +322,7 @@ impl AppState {
         self.settings_dropdown = None;
         self.page = Page::Settings;
         self.sync_timers(tx.clock(), tx);
+        tx.scroll_to_instant("settings-scroll", 0.0, 0.0);
         tx.blur();
         tx.instant();
     }
@@ -362,6 +363,7 @@ impl AppState {
         self.settings_category = cat;
         self.settings_query.clear();
         self.settings_dropdown = None;
+        tx.scroll_to_instant("settings-scroll", 0.0, 0.0);
         tx.instant();
     }
 
@@ -613,7 +615,9 @@ impl AppState {
         self.sound.set_volume(vol);
         self.config.sound_volume = vol;
         self.config.save();
-        self.sound.play_click();
+        if percent > 0 {
+            self.sound.play_click();
+        }
     }
 }
 
