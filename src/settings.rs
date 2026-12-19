@@ -223,11 +223,16 @@ fn dropdown_trigger(
     row()
         .key(key)
         .h(28.0)
-        .px(8.0)
+        .px(10.0)
         .radius(6.0)
         .items_center()
-        .fill(if open { sp.hover } else { Color::TRANSPARENT })
-        .hover(sp.hover)
+        .fill(if open { sp.layer3 } else { sp.layer2 })
+        .box_shadow(ring_in(if open {
+            sp.border_strong
+        } else {
+            sp.border_base
+        }))
+        .hover(sp.layer3)
         .cursor(Cursor::Pointer)
         .child(inner)
         .on_press(move |s: &mut AppState, _tx: &mut Tx| s.toggle_settings_dropdown(dd_id))
@@ -1139,26 +1144,30 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         );
     }
 
-    let back_btn = row()
-        .key("settings-back")
-        .h(28.0)
-        .px(6.0)
-        .gap(8.0)
-        .radius(6.0)
-        .items_center()
-        .hover(sp.layer1)
-        .hover_group()
-        .hover_motion(Anim::INSTANT, Anim::INSTANT)
-        .cursor(Cursor::Pointer)
-        .child(icon(&icons::ARROW_LEFT, 14.0).color(sp.muted).group_color(sp.ink))
-        .child(
-            text("Back to app")
-                .font(mono(12.0, 400.0).lh(16.0))
-                .color(sp.muted)
-                .group_color(sp.ink)
-                .nowrap(),
-        )
-        .on_press(|s: &mut AppState, tx: &mut Tx| s.close_settings(tx));
+    let back_btn = tactile(
+        row()
+            .key("settings-back")
+            .h(30.0)
+            .px(10.0)
+            .gap(7.0)
+            .radius(6.0)
+            .items_center()
+            .fill(sp.layer1)
+            .box_shadow(ring_in(sp.border_base))
+            .hover(sp.layer2)
+            .hover_group()
+            .hover_motion(Anim::INSTANT, Anim::INSTANT)
+            .cursor(Cursor::Pointer)
+            .child(icon(&icons::ARROW_LEFT, 13.5).color(sp.muted).group_color(sp.ink))
+            .child(
+                text("Back to app")
+                    .font(mono(12.0, 500.0).lh(16.0))
+                    .color(sp.muted)
+                    .group_color(sp.ink)
+                    .nowrap(),
+            ),
+    )
+    .on_press(|s: &mut AppState, tx: &mut Tx| s.close_settings(tx));
 
     let dd_open = |id: &str| s.settings_dropdown == Some(id);
 
@@ -1463,21 +1472,32 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             tactile(
                 row()
                     .key("settings-reset")
-                    .h(24.0)
-                    .px(8.0)
+                    .h(28.0)
+                    .px(11.0)
+                    .gap(6.0)
                     .radius(6.0)
                     .items_center()
                     .fill(if s.reset_confirming {
-                        sp.error.alpha(0.16)
+                        sp.error.alpha(0.18)
                     } else {
-                        Color::TRANSPARENT
+                        sp.layer2
                     })
-                    .hover(if s.reset_confirming {
-                        sp.error.alpha(0.24)
+                    .box_shadow(ring_in(if s.reset_confirming {
+                        sp.error.alpha(0.55)
                     } else {
-                        sp.hover
+                        sp.border_base
+                    }))
+                    .hover(if s.reset_confirming {
+                        sp.error.alpha(0.26)
+                    } else {
+                        sp.layer3
                     })
                     .cursor(Cursor::Pointer)
+                    .child(icon(&icons::ROTATE_CW, 12.5).color(if s.reset_confirming {
+                        sp.error
+                    } else {
+                        sp.muted
+                    }))
                     .child(
                         text(if s.reset_confirming {
                             "Confirm reset?"
@@ -1488,7 +1508,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                         .color(if s.reset_confirming {
                             sp.error
                         } else {
-                            sp.muted
+                            sp.ink
                         })
                         .nowrap(),
                     ),
