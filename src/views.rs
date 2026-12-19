@@ -1,7 +1,7 @@
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Anim, Color, Curve, Cursor, Easing, El, Icon, MotionIntent, ScrollSpec, Span, Spring,
-    Transition, Tx, col, el, icon, rich, row, spacer, text,
+    Anim, Color, Curve, Cursor, Easing, El, Icon, MotionBlur, MotionIntent, ScrollSpec, Span,
+    Spring, Transition, Tx, col, el, icon, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -17,8 +17,8 @@ use crate::theme::Theme;
 use crate::{AppState, Page};
 
 const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
-const CARET_SPRING: Spring = Spring::new(0.075, 0.0);
-const SCROLL_SPRING: Spring = Spring::new(0.16, 0.0);
+const CARET_SPRING: Spring = Spring::new(0.115, 0.0);
+const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
 
 fn tactile(e: El) -> El {
     e.press_scale(0.96).press_motion(
@@ -543,7 +543,8 @@ fn typing_canvas(
     let line_spacing = cache.line_spacing.max((line_h * 0.26).round());
     let line_pitch = cache.line_pitch.max(line_h + line_spacing);
     let char_w = cache.char_width.max(fs * s.char_width_ratio);
-    let box_h = 3.0 * line_h + 2.0 * line_spacing;
+    const CANVAS_PAD_Y: f32 = 4.0;
+    let box_h = 3.0 * line_h + 2.0 * line_spacing + CANVAS_PAD_Y * 2.0;
 
     let cur_idx = s.engine.current_word_index;
     let active_line = cache
@@ -551,14 +552,17 @@ fn typing_canvas(
         .get(cur_idx)
         .copied()
         .unwrap_or_else(|| cache.lines.len().saturating_sub(1));
-    let scroll_y = if active_line <= 1 {
-        0.0
-    } else {
-        (active_line - 1) as f32 * line_pitch
-    };
+    let top_vis = active_line.saturating_sub(1);
+    let bot_vis = top_vis + 2;
+    let scroll_y = top_vis as f32 * line_pitch;
 
     let first_visible = active_line.saturating_sub(2);
     let last_visible = (active_line + 2).min(cache.lines.len().saturating_sub(1));
+    let line_fade_anim: Anim = if s.engine.state == EngineState::Running {
+        Curve::tween(0.20, EASE_OUT).into()
+    } else {
+        Anim::INSTANT
+    };
 
     let mono_style = fonts::style(font, fs, 400.0).lh(line_h);
 
@@ -579,6 +583,11 @@ fn typing_canvas(
             let lx = cache.line_x(line, s.config.text_align, effective_margin);
             let ly = l_idx as f32 * line_pitch;
             let space_add = cache.justify_space_add(line, l_idx, s.config.text_align);
+            let line_alpha = if l_idx >= top_vis && l_idx <= bot_vis {
+                1.0
+            } else {
+                0.0
+            };
 
             if space_add.abs() > 0.01 {
                 let mut char_offset = 0usize;
@@ -646,6 +655,8 @@ fn typing_canvas(
                     line_els.push(
                         el().key(format!("canvas-word-{l_idx}-{w_idx}"))
                             .absolute(wx, ly)
+                            .opacity(line_alpha)
+                            .opacity_motion(line_fade_anim)
                             .transition(Transition::none())
                             .frame_motion(Anim::INSTANT)
                             .child(rich(content, spans).font(mono_style).nowrap()),
@@ -738,6 +749,8 @@ fn typing_canvas(
                 line_els.push(
                     el().key(format!("canvas-line-{l_idx}"))
                         .absolute(lx, ly)
+                        .opacity(line_alpha)
+                        .opacity_motion(line_fade_anim)
                         .transition(Transition::none())
                         .frame_motion(Anim::INSTANT)
                         .child(rich(content, spans).font(mono_style).nowrap()),
@@ -746,30 +759,46 @@ fn typing_canvas(
         }
     }
 
-    let show_caret = s.caret_visible
-        && !matches!(s.engine.state, EngineState::Completed | EngineState::Failed);
+    let caret_active = !matches!(s.engine.state, EngineState::Completed | EngineState::Failed);
+    let show_caret = s.caret_visible && caret_active;
 
-    // Paint caret behind text lines so a gliding block caret never blots out typed characters.
-    if show_caret {
+    // Keep caret stably keyed across line wraps and idle blinks so its spring never resets.
+    if caret_active {
         let (cx, cy, cw, ch, cr) = match s.config.caret_style {
             CaretStyle::Line => (target_caret_x, target_caret_y + 2.0, 3.0, line_h - 4.0, 1.5),
             CaretStyle::Block => (target_caret_x, target_caret_y + 2.0, char_w, line_h - 4.0, 3.0),
             CaretStyle::Underline => (target_caret_x, target_caret_y + line_h - 5.0, char_w, 3.0, 1.5),
         };
-        let caret_anim: Anim = if s.config.smooth_caret && s.engine.state == EngineState::Running {
+        let smooth_running = s.config.smooth_caret && s.engine.state == EngineState::Running;
+        let caret_anim: Anim = if smooth_running {
             CARET_SPRING.into()
         } else {
             Anim::INSTANT
         };
-        let caret = el()
-            .key(format!("typing-caret-{active_line}"))
+        let blink_anim: Anim = if s.config.smooth_caret && s.engine.state == EngineState::Idle {
+            Curve::tween(0.16, EASE_OUT).into()
+        } else {
+            Anim::INSTANT
+        };
+        let mut caret = el()
+            .key("typing-caret")
             .motion_intent(MotionIntent::TYPING)
             .size(cw, ch)
             .radius(cr)
             .fill(theme.accent)
             .absolute(cx, cy)
+            .opacity(if s.caret_visible { 1.0 } else { 0.0 })
+            .opacity_motion(blink_anim)
             .transition(Transition::none())
             .frame_motion(caret_anim);
+        if smooth_running {
+            caret = caret.motion_blur(
+                MotionBlur::auto()
+                    .with_shutter_angle(180.0)
+                    .with_max_radius(14.0)
+                    .with_smooth_shutter(true),
+            );
+        }
         line_stack = line_stack.child(caret);
     }
 
@@ -803,16 +832,35 @@ fn typing_canvas(
         Anim::INSTANT
     };
     let scrolled = line_stack
-        .absolute(0.0, 0.0)
+        .absolute(0.0, CANVAS_PAD_Y)
         .offset(0.0, -scroll_y)
         .offset_motion(scroll_anim)
         .frame_motion(Anim::INSTANT);
 
-    el().key("typing-canvas")
+    let mut viewport = el()
+        .key("typing-canvas")
         .w(arena_w)
         .h(box_h)
         .clip_rounded(0.0)
-        .child(scrolled)
+        .child(scrolled);
+
+    if top_vis > 0 {
+        viewport = viewport.child(
+            el().key("canvas-fade-top")
+                .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                .h(10.0)
+                .gradient(theme.bg, theme.bg.alpha(0.0)),
+        );
+    }
+    if cache.lines.len() > bot_vis + 1 {
+        viewport = viewport.child(
+            el().key("canvas-fade-bottom")
+                .pin(Some(0.0), None, Some(0.0), Some(0.0))
+                .h(10.0)
+                .gradient(theme.bg.alpha(0.0), theme.bg),
+        );
+    }
+    viewport
 }
 
 fn format_result_time(secs: i32) -> String {
