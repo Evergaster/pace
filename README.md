@@ -33,7 +33,7 @@
   - Centered two-column layout with instant cross-category search, `Preferences`, `Appearance`, `Typing`, `Sound`, `Shortcuts`, and `About`.
   - Live Caret Style preview cards, anchored theme/font/option dropdowns, round pill toggles (including `Shortcut hints`), and 5-stop stepped sliders for **Font size** and **Volume**.
 - **Themes, Fonts & Display Scaling**:
-  - 14 built-in themes with contrast-safe ink tokens: Serika Dark, Tokyo Night, Catppuccin Mocha, One Dark Pro, Dracula, Nord, Gruvbox Dark, Rosé Pine, GitHub Dark, Iceberg Dark, Lime, Superuser, Terminal, and Monochrome.
+  - 14 built-in themes with contrast-safe ink tokens: Monochrome (default), Serika Dark, Tokyo Night, Catppuccin Mocha, One Dark Pro, Dracula, Nord, Gruvbox Dark, Rosé Pine, GitHub Dark, Iceberg Dark, Lime, Superuser, and Terminal.
   - Live system monospace **Font family** picker (defaulting to `JetBrainsMono Nerd Font`) with TTF/OTF/TTC advance-width measurement so the caret and line layout stay pixel-locked for any chosen font.
   - Automatic OS text-size scaling (`Auto`) plus manual `UI scale` overrides (`100%`, `110%`, `125%`, `150%`) via device-scale zoom so glyphs, icons, and hairlines stay razor-sharp.
   - Arena font scaling from `26px` to `52px`, configurable alignment (`Left`, `Center`, `Right`, and Knuth-Plass balanced `Justify`), and width presets (`Normal`, `Wide`, `Max`).

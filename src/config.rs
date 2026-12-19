@@ -138,7 +138,7 @@ impl Config {
     pub fn with_defaults(path: PathBuf) -> Self {
         Self {
             path,
-            theme_id: "serika-dark".to_owned(),
+            theme_id: "monochrome".to_owned(),
             mode: TestMode::Words,
             word_limit: 25,
             time_limit: 30,
