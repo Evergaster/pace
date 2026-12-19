@@ -3,6 +3,7 @@ mod config;
 mod engine;
 mod heatmap;
 mod icons;
+mod justify;
 mod palette;
 mod settings;
 mod sound;
@@ -143,7 +144,8 @@ impl AppState {
     pub fn refresh_layout(&mut self) {
         let arena_w = self.arena_width();
         let font_size = self.config.effective_font_size();
-        self.layout_cache.ensure(&self.engine, font_size, arena_w);
+        self.layout_cache
+            .ensure(&self.engine, font_size, arena_w, self.config.text_align);
     }
 
     pub fn sync_timers(&mut self, now: f64, tx: &mut Tx) {
@@ -599,6 +601,7 @@ impl AppState {
     pub fn set_text_align(&mut self, align: TextAlign) {
         self.config.text_align = align;
         self.config.save();
+        self.refresh_layout();
     }
 
     pub fn set_test_width(&mut self, width: TestWidth) {

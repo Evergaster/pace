@@ -38,6 +38,7 @@ pub struct LayoutCache {
     layout_version: u64,
     available_width: f32,
     font_size: u32,
+    text_align: Option<TextAlign>,
     pub lines: Vec<CanvasLine>,
     pub word_to_line: Vec<usize>,
     pub max_line_w: f32,
@@ -48,18 +49,19 @@ pub struct LayoutCache {
 }
 
 impl LayoutCache {
-    pub fn matches(&self, engine: &Engine, font_size: u32, container_w: f32) -> bool {
+    pub fn matches(&self, engine: &Engine, font_size: u32, container_w: f32, align: TextAlign) -> bool {
         let char_width = font_size as f32 * 0.60;
         let buffer = char_width * 2.5;
         let avail = (container_w - 8.0 - buffer).max(char_width * 4.0);
         self.layout_version == engine.layout_version
             && (self.available_width - avail).abs() < 1.0
             && self.font_size == font_size
+            && self.text_align == Some(align)
             && self.word_to_line.len() == engine.words.len()
             && !self.lines.is_empty()
     }
 
-    pub fn ensure(&mut self, engine: &Engine, font_size: u32, container_w: f32) {
+    pub fn ensure(&mut self, engine: &Engine, font_size: u32, container_w: f32, align: TextAlign) {
         let fs = font_size as f32;
         let char_width = fs * 0.60;
         let line_height = (fs * 1.28).round();
@@ -72,6 +74,7 @@ impl LayoutCache {
         if self.layout_version == engine.layout_version
             && (self.available_width - avail).abs() < 1.0
             && self.font_size == font_size
+            && self.text_align == Some(align)
             && self.word_to_line.len() == engine.words.len()
             && !self.lines.is_empty()
         {
@@ -81,6 +84,7 @@ impl LayoutCache {
         self.layout_version = engine.layout_version;
         self.available_width = avail;
         self.font_size = font_size;
+        self.text_align = Some(align);
         self.char_width = char_width;
         self.line_height = line_height;
         self.line_spacing = line_spacing;
@@ -90,6 +94,31 @@ impl LayoutCache {
         self.word_to_line.clear();
         self.word_to_line.resize(engine.words.len(), 0);
         self.max_line_w = 0.0;
+
+        if align == TextAlign::Justify {
+            let target_w = avail.floor();
+            let widths: Vec<f32> = engine
+                .words
+                .iter()
+                .map(|w| w.text_char_count() as f32 * char_width)
+                .collect();
+            let breaks = crate::justify::break_lines_balanced(&widths, char_width, target_w);
+            for (line_idx, br) in breaks.iter().enumerate() {
+                self.lines.push(CanvasLine {
+                    start_word: br.start_word,
+                    end_word: br.end_word,
+                    width: br.width,
+                });
+                for slot in &mut self.word_to_line[br.start_word..=br.end_word] {
+                    *slot = line_idx;
+                }
+                self.max_line_w = self.max_line_w.max(br.width);
+            }
+            if self.lines.len() >= 2 {
+                self.max_line_w = target_w;
+            }
+            return;
+        }
 
         let mut line_idx = 0usize;
         let mut line_start = 0usize;
@@ -143,12 +172,7 @@ impl LayoutCache {
             return 0.0;
         }
         let num_spaces = line.end_word.saturating_sub(line.start_word);
-        let extra = self.max_line_w - line.width;
-        if num_spaces > 0 && extra > 0.0 {
-            extra / num_spaces as f32
-        } else {
-            0.0
-        }
+        crate::justify::balanced_space_add(line.width, self.max_line_w, num_spaces, self.char_width)
     }
 }
 
@@ -387,11 +411,14 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
 fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let arena_w = (win_w - 160.0).min(s.config.test_width.pixels()).max(420.0);
     let font_size = s.config.effective_font_size();
-    let cache: Cow<'_, LayoutCache> = if s.layout_cache.matches(&s.engine, font_size, arena_w) {
+    let cache: Cow<'_, LayoutCache> = if s
+        .layout_cache
+        .matches(&s.engine, font_size, arena_w, s.config.text_align)
+    {
         Cow::Borrowed(&s.layout_cache)
     } else {
         let mut fresh = LayoutCache::default();
-        fresh.ensure(&s.engine, font_size, arena_w);
+        fresh.ensure(&s.engine, font_size, arena_w, s.config.text_align);
         Cow::Owned(fresh)
     };
     let is_idle = s.engine.state == EngineState::Idle;
@@ -546,7 +573,7 @@ fn typing_canvas(
             let ly = l_idx as f32 * line_pitch;
             let space_add = cache.justify_space_add(line, l_idx, s.config.text_align);
 
-            if space_add > 0.0 {
+            if space_add.abs() > 0.01 {
                 let mut char_offset = 0usize;
                 for w_idx in line.start_word..=line.end_word {
                     let w = &s.engine.words[w_idx];
