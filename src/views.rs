@@ -974,11 +974,6 @@ fn typing_canvas(
 
     let first_visible = active_line.saturating_sub(2);
     let last_visible = (active_line + 2).min(cache.lines.len().saturating_sub(1));
-    let line_fade_anim: Anim = if s.engine.state == EngineState::Running {
-        Curve::tween(0.20, EASE_OUT).into()
-    } else {
-        Anim::INSTANT
-    };
 
     let mono_style = fonts::style(font, fs, 400.0).lh(line_h);
 
@@ -999,11 +994,6 @@ fn typing_canvas(
             let lx = cache.line_x(line, s.config.text_align, effective_margin);
             let ly = l_idx as f32 * line_pitch;
             let space_add = cache.justify_space_add(line, l_idx, s.config.text_align);
-            let line_alpha = if l_idx >= top_vis && l_idx <= bot_vis {
-                1.0
-            } else {
-                0.0
-            };
 
             if space_add.abs() > 0.01 {
                 let mut char_offset = 0usize;
@@ -1071,8 +1061,6 @@ fn typing_canvas(
                     line_els.push(
                         el().key(format!("canvas-word-{l_idx}-{w_idx}"))
                             .absolute(wx, ly)
-                            .opacity(line_alpha)
-                            .opacity_motion(line_fade_anim)
                             .transition(Transition::none())
                             .frame_motion(Anim::INSTANT)
                             .child(rich(content, spans).font(mono_style).nowrap()),
@@ -1165,8 +1153,6 @@ fn typing_canvas(
                 line_els.push(
                     el().key(format!("canvas-line-{l_idx}"))
                         .absolute(lx, ly)
-                        .opacity(line_alpha)
-                        .opacity_motion(line_fade_anim)
                         .transition(Transition::none())
                         .frame_motion(Anim::INSTANT)
                         .child(rich(content, spans).font(mono_style).nowrap()),
@@ -1223,7 +1209,9 @@ fn typing_canvas(
     }
 
     // Key the inverted block glyph per character position so it snaps cleanly and never rolls inside the gliding caret.
+    // Wait until a cross-line smooth caret glide lands so the target letter never disappears against the background.
     if show_caret
+        && s.block_glyph_ready_at.is_none()
         && let Some((ch_glyph, bx, by, typed_len)) = block_char
     {
         line_stack = line_stack.child(
@@ -1264,7 +1252,7 @@ fn typing_canvas(
         viewport = viewport.child(
             el().key("canvas-fade-top")
                 .pin(Some(0.0), Some(0.0), Some(0.0), None)
-                .h(10.0)
+                .h(6.0)
                 .gradient(theme.bg, theme.bg.alpha(0.0)),
         );
     }
@@ -1272,7 +1260,7 @@ fn typing_canvas(
         viewport = viewport.child(
             el().key("canvas-fade-bottom")
                 .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .h(10.0)
+                .h(6.0)
                 .gradient(theme.bg.alpha(0.0), theme.bg),
         );
     }

@@ -59,6 +59,7 @@ pub struct AppState {
     pub char_width_ratio: f32,
 
     pub caret_visible: bool,
+    pub block_glyph_ready_at: Option<f64>,
     pub next_blink_at: Option<f64>,
     pub next_tick_at: Option<f64>,
     pub fail_restart_at: Option<f64>,
@@ -143,6 +144,7 @@ impl AppState {
             active_family,
             char_width_ratio,
             caret_visible: true,
+            block_glyph_ready_at: None,
             next_blink_at: None,
             next_tick_at: None,
             fail_restart_at: None,
@@ -233,6 +235,31 @@ impl AppState {
         }
     }
 
+    fn current_line(&self) -> usize {
+        self.layout_cache
+            .word_to_line
+            .get(self.engine.current_word_index)
+            .copied()
+            .unwrap_or_else(|| self.layout_cache.lines.len().saturating_sub(1))
+    }
+
+    fn on_caret_line_changed(&mut self, prev_line: usize, next_line: usize, tx: &mut Tx) {
+        if self.config.smooth_caret
+            && self.config.caret_style == CaretStyle::Block
+            && self.engine.state == EngineState::Running
+        {
+            if next_line != prev_line {
+                let due = tx.clock() + 0.105;
+                self.block_glyph_ready_at = Some(due);
+                tx.wake_at(due);
+            } else {
+                self.block_glyph_ready_at = None;
+            }
+        } else {
+            self.block_glyph_ready_at = None;
+        }
+    }
+
     pub fn sync_timers(&mut self, now: f64, tx: &mut Tx) {
         match self.engine.state {
             EngineState::Idle if self.page == Page::Typing && !self.palette_open => {
@@ -279,12 +306,16 @@ impl AppState {
         if let Some(due) = self.toast_clear_at {
             tx.wake_at(due);
         }
+        if let Some(due) = self.block_glyph_ready_at {
+            tx.wake_at(due);
+        }
     }
 
     pub fn on_engine_state_transition(&mut self, tx: &mut Tx) {
         match self.engine.state {
             EngineState::Idle => {
                 self.caret_visible = true;
+                self.block_glyph_ready_at = None;
                 self.fail_restart_at = None;
                 self.next_blink_at = Some(tx.clock() + 0.53);
                 self.next_tick_at = None;
@@ -296,12 +327,14 @@ impl AppState {
             }
             EngineState::Failed => {
                 self.caret_visible = false;
+                self.block_glyph_ready_at = None;
                 self.next_blink_at = None;
                 self.next_tick_at = None;
                 self.fail_restart_at = Some(tx.clock() + 1.5);
             }
             EngineState::Completed => {
                 self.caret_visible = false;
+                self.block_glyph_ready_at = None;
                 self.next_blink_at = None;
                 self.next_tick_at = None;
                 self.fail_restart_at = None;
@@ -778,6 +811,13 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
 
+    if let Some(due) = s.block_glyph_ready_at
+        && now >= due
+    {
+        s.block_glyph_ready_at = None;
+        changed = true;
+    }
+
     if let Some(due) = s.update_cmd_copied_at
         && now >= due
     {
@@ -978,13 +1018,17 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if ev.key == Key::Backspace {
         let was_running = s.engine.state == EngineState::Running;
+        let prev_line = s.current_line();
         let changed = s.engine.handle_backspace(ev.mods.ctrl);
         if was_running {
             s.sound.play_click();
         }
         s.refresh_layout();
+        let next_line = s.current_line();
         if changed {
             s.on_engine_state_transition(tx);
+        } else {
+            s.on_caret_line_changed(prev_line, next_line, tx);
         }
         return true;
     }
@@ -994,6 +1038,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if let Key::Text(ref txt) = ev.key {
+        let prev_line = s.current_line();
         let mut handled = false;
         let mut changed = false;
         for c in txt.chars() {
@@ -1009,9 +1054,11 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 s.sound.play_click();
             }
             s.refresh_layout();
+            let next_line = s.current_line();
             if changed {
                 s.on_engine_state_transition(tx);
             } else {
+                s.on_caret_line_changed(prev_line, next_line, tx);
                 s.sync_timers(tx.clock(), tx);
             }
             return true;
