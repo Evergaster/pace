@@ -943,9 +943,10 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let footer_col = theme.text_subtle;
     let theme_label = theme.name.to_lowercase();
     let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let footer_w = (win_w - 160.0).max(content_w);
     let footer = row()
         .key("results-footer")
-        .w(content_w)
+        .w(footer_w)
         .items_center()
         .justify_between()
         .child(
