@@ -447,7 +447,7 @@ pub fn palette_view(s: &AppState) -> El {
         s.palette_selected.min(matches.len() - 1)
     };
 
-    let search_style = fonts::style(font, 15.0, 400.0).lh(24.0);
+    let search_style = fonts::style(font, 13.0, 400.0).lh(20.0);
     let input = text_input(&s.palette_query, search_style)
         .key("palette-query")
         .label("Search commands")
@@ -499,17 +499,17 @@ pub fn palette_view(s: &AppState) -> El {
 
     let search_box = row()
         .w_full()
-        .h(46.0)
-        .px(16.0)
-        .gap(12.0)
+        .h(42.0)
+        .px(14.0)
+        .gap(10.0)
         .items_center()
-        .child(icon(&icons::SEARCH, 17.0).color(t.accent.alpha(0.72)))
+        .child(icon(&icons::SEARCH, 15.0).color(t.accent.alpha(0.72)))
         .child(input);
 
     let mut card = col()
         .key("palette-card")
-        .w(580.0)
-        .radius(12.0)
+        .w(540.0)
+        .radius(10.0)
         .fill(t.surface)
         .shadow(20.0, 45.0, Color::BLACK.alpha(0.55))
         .transition(Transition::none())
@@ -530,9 +530,9 @@ pub fn palette_view(s: &AppState) -> El {
             list = list.child(
                 row()
                     .w_full()
-                    .px(18.0)
-                    .py(12.0)
-                    .child(text("No matching commands").font(fonts::style(font, 14.0, 400.0)).color(t.text_muted)),
+                    .px(16.0)
+                    .py(10.0)
+                    .child(text("No matching commands").font(fonts::style(font, 12.5, 400.0)).color(t.text_muted)),
             );
         } else {
             for (row_idx, &cmd_idx) in matches.iter().enumerate() {
@@ -555,10 +555,10 @@ pub fn palette_view(s: &AppState) -> El {
 
                 let row_el = row()
                     .key(format!("cmd-{}", item.id))
-                    .h(40.0)
+                    .h(34.0)
                     .mx(6.0)
-                    .px(12.0)
-                    .gap(12.0)
+                    .px(10.0)
+                    .gap(10.0)
                     .radius(6.0)
                     .items_center()
                     .fill(bg)
@@ -566,15 +566,15 @@ pub fn palette_view(s: &AppState) -> El {
                     .hover_motion(Anim::INSTANT, Anim::INSTANT)
                     .cursor(Cursor::Pointer)
                     .child(
-                        el().size(14.0, 14.0).center().child(
-                            el().size(10.0, 10.0)
-                                .radius(5.0)
+                        el().size(12.0, 12.0).center().child(
+                            el().size(8.0, 8.0)
+                                .radius(4.0)
                                 .fill(swatch),
                         ),
                     )
                     .child(
                         text(display_title)
-                            .font(fonts::style(font, 14.0, 500.0))
+                            .font(fonts::style(font, 12.5, 500.0))
                             .color(fg)
                             .truncate(),
                     )
@@ -588,7 +588,7 @@ pub fn palette_view(s: &AppState) -> El {
             .pb(6.0)
             .child(
                 list.scroll(ScrollSpec::default())
-                    .max_h(320.0)
+                    .max_h(300.0)
                     .min_h(0.0),
             );
     }
