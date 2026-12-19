@@ -26,7 +26,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd3
     "wayland-csd-frame",
     "wayland-csd-title",
 ] }
-rusqlite = "0.37"
+rusqlite = { version = "0.37", features = ["bundled"] }
 libc = "0.2"
 cpal = "0.18"
 
