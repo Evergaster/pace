@@ -2,3 +2,4 @@
 *.png
 !assets/pace.png
 *.json
+.cargo/config.toml
