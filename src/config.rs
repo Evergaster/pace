@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
 
 pub const PRESET_FONT_SIZES: [u32; 5] = [26, 30, 36, 42, 52];
+pub const PRESET_UI_SCALES: [u32; 5] = [0, 100, 110, 125, 150];
 pub const DEFAULT_FONT_SIZE: u32 = 30;
 pub const MIN_FONT_SIZE: u32 = 26;
 pub const MAX_FONT_SIZE: u32 = 52;
@@ -109,6 +110,7 @@ pub struct Config {
     pub smooth_caret: bool,
     pub caret_style: CaretStyle,
     pub font_size: u32,
+    pub ui_scale: u32,
     pub text_align: TextAlign,
     pub test_width: TestWidth,
     pub window_width: i32,
@@ -142,6 +144,7 @@ impl Config {
             smooth_caret: true,
             caret_style: CaretStyle::Line,
             font_size: 0,
+            ui_scale: 0,
             text_align: TextAlign::Left,
             test_width: TestWidth::Normal,
             window_width: 1000,
@@ -170,6 +173,17 @@ impl Config {
             self.font_size
         } else {
             DEFAULT_FONT_SIZE
+        }
+    }
+
+    /// Returns the active UI zoom factor (`0` follows the OS text-size scale factor).
+    pub fn effective_ui_scale(&self, system_scale: f32) -> f32 {
+        if (75..=200).contains(&self.ui_scale) {
+            self.ui_scale as f32 / 100.0
+        } else if system_scale.is_finite() && system_scale > 0.0 {
+            system_scale.clamp(0.75, 2.5)
+        } else {
+            1.0
         }
     }
 
@@ -245,6 +259,13 @@ impl Config {
                         self.font_size = fs;
                     }
                 }
+                ("Appearance", "ui_scale") => {
+                    if let Ok(sc) = val.parse::<u32>()
+                        && (sc == 0 || (75..=200).contains(&sc))
+                    {
+                        self.ui_scale = sc;
+                    }
+                }
                 ("Appearance", "text_align") => self.text_align = TextAlign::from_str(val),
                 ("Appearance", "test_width") => self.test_width = TestWidth::from_str(val),
                 ("Window", "width") => {
@@ -288,7 +309,7 @@ impl Config {
             let _ = fs::create_dir_all(parent);
         }
         let ini = format!(
-            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n",
+            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nui_scale={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n",
             self.theme_id,
             self.mode.as_str(),
             self.word_limit,
@@ -300,6 +321,7 @@ impl Config {
             self.smooth_caret,
             self.caret_style.as_str(),
             self.font_size,
+            self.ui_scale,
             self.text_align.as_str(),
             self.test_width.as_str(),
             self.window_width,
@@ -339,5 +361,19 @@ mod tests {
         assert_eq!(cfg.caret_style, CaretStyle::Block);
         assert_eq!(cfg.sound_click, "akko_lavenders");
         assert!((cfg.sound_volume - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn effective_ui_scale_should_follow_system_when_auto() {
+        let mut cfg = Config::with_defaults(PathBuf::from("/tmp/unused-pace-test.ini"));
+        assert!((cfg.effective_ui_scale(1.2) - 1.2).abs() < 1e-6);
+        assert!((cfg.effective_ui_scale(f32::NAN) - 1.0).abs() < 1e-6);
+
+        cfg.parse_ini("[Appearance]\nui_scale=125\n");
+        assert_eq!(cfg.ui_scale, 125);
+        assert!((cfg.effective_ui_scale(1.2) - 1.25).abs() < 1e-6);
+
+        cfg.parse_ini("[Appearance]\nui_scale=999\n");
+        assert_eq!(cfg.ui_scale, 125);
     }
 }
