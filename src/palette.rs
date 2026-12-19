@@ -511,7 +511,6 @@ pub fn palette_view(s: &AppState) -> El {
         .w(580.0)
         .radius(12.0)
         .fill(t.surface)
-        .border(1.0, t.border)
         .shadow(20.0, 45.0, Color::BLACK.alpha(0.55))
         .transition(Transition::none())
         .child_exit(Transition::none())
