@@ -1,6 +1,6 @@
 # Credits & Third-Party Acknowledgements
 
-Pace builds upon wonderful open-source projects, datasets, and community assets. This document provides attribution and license details for third-party resources used in Pace.
+Pace builds upon open-source projects, datasets, and community assets. This document provides attribution and license details for third-party resources used in Pace.
 
 ## Monkeytype
 
@@ -28,9 +28,10 @@ Assets, formulas, and design inspiration from Monkeytype:
 - **Project:** [Lucide](https://lucide.dev)
 - **Repository:** [github.com/lucide-icons/lucide](https://github.com/lucide-icons/lucide)
 - **License:** [ISC License](https://github.com/lucide-icons/lucide/blob/main/LICENSE)
-- **Used for:** Uniform `24×24` stroke icons rendered natively via `rune::Icon` across the Mode Bar, Command Palette, Results, Stats, Settings, Footer, and Linux floating window controls.
+- **Used for:** Uniform `24×24` stroke icons rendered natively via `rune::Icon`.
 
-## Core Libraries & Tooling
+## Core Libraries
 
-- **Rune:** [anomalyco/rune](https://github.com/anomalyco/rune) — GPU-accelerated native Rust UI runtime and native `Icon` / `MotionBlur` / platform window-chrome support.
+- **Rune:** [anomalyco/rune](https://github.com/anomalyco/rune) — GPU-accelerated native Rust UI runtime.
 - **SQLite3 / rusqlite:** D. Richard Hipp / SQLite Consortium (Public Domain) and rusqlite contributors (MIT).
+- **cpal:** RustAudio contributors (Apache-2.0) — cross-platform audio output.
