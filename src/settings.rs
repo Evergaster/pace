@@ -1292,6 +1292,17 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             &sp,
         )
     };
+    let keytips_row = || {
+        setting_row(
+            "row-keytips",
+            "Shortcut hints",
+            "Show esc and tab key hints above the homepage footer",
+            round_toggle("tgl-keytips", s.config.show_keytips, &sp, |s, _tx| {
+                s.set_show_keytips(!s.config.show_keytips);
+            }),
+            &sp,
+        )
+    };
     let mode_row = || {
         let lbl = if s.config.mode == TestMode::Words {
             "Words"
@@ -1564,6 +1575,9 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         if matches_query(&raw_query, &["smooth", "caret", "cursor", "glide", "animation"]) {
             appearance_rows.push(smooth_row());
         }
+        if matches_query(&raw_query, &["shortcut", "hints", "keytips", "esc", "tab", "hide", "homepage"]) {
+            appearance_rows.push(keytips_row());
+        }
         if !appearance_rows.is_empty() {
             groups.push(section_group("grp-appearance", "Appearance", &sp, appearance_rows));
         }
@@ -1680,6 +1694,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                         align_row(),
                         width_row(),
                         smooth_row(),
+                        keytips_row(),
                     ],
                 ));
                 visible_dropdowns.extend(["theme", "ui_scale", "text_align", "test_width"]);
@@ -1855,7 +1870,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     "grp-display",
                     "Arena",
                     &sp,
-                    vec![ui_scale_row(), font_row(), width_row(), align_row()],
+                    vec![ui_scale_row(), font_row(), width_row(), align_row(), keytips_row()],
                 ));
                 visible_dropdowns.extend([
                     "theme",

@@ -111,6 +111,7 @@ pub struct Config {
     pub caret_style: CaretStyle,
     pub font_size: u32,
     pub ui_scale: u32,
+    pub show_keytips: bool,
     pub text_align: TextAlign,
     pub test_width: TestWidth,
     pub window_width: i32,
@@ -145,6 +146,7 @@ impl Config {
             caret_style: CaretStyle::Line,
             font_size: 0,
             ui_scale: 0,
+            show_keytips: true,
             text_align: TextAlign::Left,
             test_width: TestWidth::Normal,
             window_width: 1000,
@@ -266,6 +268,11 @@ impl Config {
                         self.ui_scale = sc;
                     }
                 }
+                ("Appearance", "show_keytips") => {
+                    if let Some(b) = parse_bool(val) {
+                        self.show_keytips = b;
+                    }
+                }
                 ("Appearance", "text_align") => self.text_align = TextAlign::from_str(val),
                 ("Appearance", "test_width") => self.test_width = TestWidth::from_str(val),
                 ("Window", "width") => {
@@ -309,7 +316,7 @@ impl Config {
             let _ = fs::create_dir_all(parent);
         }
         let ini = format!(
-            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nui_scale={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n",
+            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nui_scale={}\nshow_keytips={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n",
             self.theme_id,
             self.mode.as_str(),
             self.word_limit,
@@ -322,6 +329,7 @@ impl Config {
             self.caret_style.as_str(),
             self.font_size,
             self.ui_scale,
+            self.show_keytips,
             self.text_align.as_str(),
             self.test_width.as_str(),
             self.window_width,
@@ -350,7 +358,7 @@ mod tests {
     fn parse_ini_should_match_pace_format() {
         let mut cfg = Config::with_defaults(PathBuf::from("/tmp/unused-pace-test.ini"));
         cfg.parse_ini(
-            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\nmin_accuracy=98\n[Caret]\nsmooth=false\nstyle=block\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n",
+            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\nmin_accuracy=98\n[Caret]\nsmooth=false\nstyle=block\n[Appearance]\nshow_keytips=false\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n",
         );
         assert_eq!(cfg.theme_id, "tokyo-night");
         assert_eq!(cfg.mode, TestMode::Time);
@@ -359,6 +367,7 @@ mod tests {
         assert_eq!(cfg.min_accuracy, 98);
         assert!(!cfg.smooth_caret);
         assert_eq!(cfg.caret_style, CaretStyle::Block);
+        assert!(!cfg.show_keytips);
         assert_eq!(cfg.sound_click, "akko_lavenders");
         assert!((cfg.sound_volume - 0.75).abs() < 1e-6);
     }

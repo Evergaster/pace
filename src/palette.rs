@@ -22,6 +22,7 @@ pub enum CommandAction {
     SetSmoothCaret(bool),
     SetCaretStyle(CaretStyle),
     SetFontSize(u32),
+    SetShowKeytips(bool),
     SetTextAlign(TextAlign),
     SetTestWidth(TestWidth),
     SetSoundPack(&'static str),
@@ -117,6 +118,7 @@ impl CommandItem {
                 (sz == crate::config::DEFAULT_FONT_SIZE && s.config.font_size == 0)
                     || s.config.font_size == sz
             }
+            CommandAction::SetShowKeytips(on) => s.config.show_keytips == on,
             CommandAction::SetTextAlign(a) => s.config.text_align == a,
             CommandAction::SetTestWidth(w) => s.config.test_width == w,
             CommandAction::SetSoundPack(p) => s.sound.pack == p,
@@ -280,6 +282,17 @@ pub fn build_commands() -> Vec<CommandItem> {
         });
     }
 
+    for (on, id, label) in [(true, "keytips-show", "show"), (false, "keytips-hide", "hide")] {
+        items.push(CommandItem {
+            id,
+            title: format!("Shortcut hints > {label}"),
+            subtitle: "Show or hide esc and tab hints on the homepage".to_owned(),
+            category: "Appearance",
+            swatch: None,
+            action: CommandAction::SetShowKeytips(on),
+        });
+    }
+
     for (align, id, title, desc) in [
         (TextAlign::Left, "text-align-left", "Left (default)", "Align typing test text to the left"),
         (TextAlign::Center, "text-align-center", "Center", "Center typing test text horizontally"),
@@ -405,6 +418,7 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
         CommandAction::SetSmoothCaret(on) => s.set_smooth_caret(on),
         CommandAction::SetCaretStyle(st) => s.set_caret_style(st),
         CommandAction::SetFontSize(sz) => s.set_font_size(sz),
+        CommandAction::SetShowKeytips(on) => s.set_show_keytips(on),
         CommandAction::SetTextAlign(a) => s.set_text_align(a),
         CommandAction::SetTestWidth(w) => s.set_test_width(w),
         CommandAction::SetSoundPack(pack) => s.set_sound_pack(pack),

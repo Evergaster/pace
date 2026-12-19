@@ -634,6 +634,11 @@ impl AppState {
         self.config.ui_scale = val;
         self.config.save();
     }
+
+    pub fn set_show_keytips(&mut self, show: bool) {
+        self.config.show_keytips = show;
+        self.config.save();
+    }
 }
 
 impl Default for AppState {

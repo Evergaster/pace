@@ -471,19 +471,9 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     let canvas = typing_canvas(s, &cache, arena_w, effective_margin, theme);
 
-    let keytips = col()
-        .key("typing-keytips")
-        .gap(7.0)
-        .pb(24.0)
-        .items_center()
-        .opacity(if is_idle { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.18, EASE_OUT))
-        .child(key_hint("esc", "restart test", theme))
-        .child(key_hint("tab", "command palette", theme));
-
     let footer = app_footer("typing-footer", win_w, is_idle, theme);
 
-    col()
+    let mut page = col()
         .key("typing-page")
         .w_full()
         .fill(theme.bg)
@@ -498,9 +488,22 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .child(hud_row)
                 .child(canvas),
         )
-        .child(spacer())
-        .child(keytips)
-        .child(footer)
+        .child(spacer());
+
+    if s.config.show_keytips {
+        let keytips = col()
+            .key("typing-keytips")
+            .gap(7.0)
+            .pb(24.0)
+            .items_center()
+            .opacity(if is_idle { 1.0 } else { 0.0 })
+            .opacity_motion(Curve::tween(0.16, EASE_OUT))
+            .child(key_hint("esc", "restart test", theme))
+            .child(key_hint("tab", "command palette", theme));
+        page = page.child(keytips);
+    }
+
+    page.child(footer)
 }
 
 fn typing_canvas(
