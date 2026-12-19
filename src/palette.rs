@@ -1,4 +1,3 @@
-use rune::tok::TextStyle;
 use rune::{
     Color, Cursor, El, Key, KeyEvent, ScrollSpec, Transition, Tx, col, el, icon, row, text,
     text_input,
@@ -6,6 +5,7 @@ use rune::{
 
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, TestWidth, TextAlign};
 use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
+use crate::fonts;
 use crate::icons;
 use crate::theme::themes;
 use crate::{AppState, Page};
@@ -438,6 +438,7 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
 
 pub fn palette_view(s: &AppState) -> El {
     let t = s.theme();
+    let font = s.active_family;
     let query_str = s.palette_query.text.as_str();
     let matches = filtered_command_indices(&s.commands, query_str);
     let selected = if matches.is_empty() {
@@ -446,7 +447,7 @@ pub fn palette_view(s: &AppState) -> El {
         s.palette_selected.min(matches.len() - 1)
     };
 
-    let search_style = TextStyle::new(15.0, 400.0).lh(24.0);
+    let search_style = fonts::style(font, 15.0, 400.0).lh(24.0);
     let input = text_input(&s.palette_query, search_style)
         .key("palette-query")
         .label("Search commands")
@@ -523,7 +524,7 @@ pub fn palette_view(s: &AppState) -> El {
                     .w_full()
                     .px(18.0)
                     .py(12.0)
-                    .child(text("No matching commands").font(TextStyle::new(14.0, 400.0)).color(t.text_muted)),
+                    .child(text("No matching commands").font(fonts::style(font, 14.0, 400.0)).color(t.text_muted)),
             );
         } else {
             for (row_idx, &cmd_idx) in matches.iter().enumerate() {
@@ -564,7 +565,7 @@ pub fn palette_view(s: &AppState) -> El {
                     )
                     .child(
                         text(display_title)
-                            .font(TextStyle::new(14.0, 500.0))
+                            .font(fonts::style(font, 14.0, 500.0))
                             .color(fg)
                             .truncate(),
                     )

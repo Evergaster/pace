@@ -1,7 +1,8 @@
-use rune::tok::TextStyle;
+use rune::tok::Family;
 use rune::{Anim, Color, El, LineCap, Path, Shape, StrokeStyle, Transition, col, el, row, text};
 
 use crate::engine::TimelineSample;
+use crate::fonts;
 use crate::theme::Theme;
 use crate::AppState;
 
@@ -75,6 +76,7 @@ pub fn result_chart_view(
     pb_wpm: f64,
     hovered_idx: Option<usize>,
     chart_w: f32,
+    font: Family,
     theme: &Theme,
 ) -> El {
     let plot_w = (chart_w - LEFT_M - RIGHT_M).max(120.0);
@@ -197,7 +199,7 @@ pub fn result_chart_view(
                 .absolute(0.0, 2.0)
                 .child(
                     text("wpm")
-                        .font(TextStyle::new(10.0, 500.0).lh(12.0))
+                        .font(fonts::style(font, 10.0, 500.0).lh(12.0))
                         .color(subtle.alpha(0.68))
                         .nowrap(),
                 ),
@@ -208,7 +210,7 @@ pub fn result_chart_view(
                 .absolute(LEFT_M + plot_w + 8.0, 2.0)
                 .child(
                     text("err")
-                        .font(TextStyle::new(10.0, 500.0).lh(12.0))
+                        .font(fonts::style(font, 10.0, 500.0).lh(12.0))
                         .color(subtle.alpha(0.68))
                         .nowrap(),
                 ),
@@ -222,7 +224,7 @@ pub fn result_chart_view(
                 .absolute(LEFT_M, TOP_M)
                 .child(
                     text("not enough data")
-                        .font(TextStyle::new(12.5, 500.0))
+                        .font(fonts::style(font, 12.5, 500.0))
                         .color(subtle.alpha(0.65)),
                 ),
         );
@@ -270,7 +272,7 @@ pub fn result_chart_view(
             .absolute(tip_x, tip_y)
             .child(
                 text(format!("{} second{sec_suffix}", s.second))
-                    .font(TextStyle::new(10.5, 400.0).features("'tnum' 1"))
+                    .font(fonts::style(font, 10.5, 400.0).features("'tnum' 1"))
                     .color(subtle.alpha(0.85))
                     .nowrap(),
             )
@@ -280,13 +282,13 @@ pub fn result_chart_view(
                     .items_center()
                     .child(
                         text(format!("{} wpm", s.wpm.round() as i32))
-                            .font(TextStyle::new(12.0, 700.0).features("'tnum' 1"))
+                            .font(fonts::style(font, 12.0, 700.0).features("'tnum' 1"))
                             .color(accent)
                             .nowrap(),
                     )
                     .child(
                         text(format!("raw {}", s.raw_wpm.round() as i32))
-                            .font(TextStyle::new(10.5, 400.0).features("'tnum' 1"))
+                            .font(fonts::style(font, 10.5, 400.0).features("'tnum' 1"))
                             .color(subtle.alpha(0.9))
                             .nowrap(),
                     ),
@@ -295,7 +297,7 @@ pub fn result_chart_view(
             let suffix = if s.errors > 1 { "s" } else { "" };
             tip = tip.child(
                 text(format!("{} error{suffix}", s.errors))
-                    .font(TextStyle::new(10.5, 500.0).features("'tnum' 1"))
+                    .font(fonts::style(font, 10.5, 500.0).features("'tnum' 1"))
                     .color(err_col)
                     .nowrap(),
             );
@@ -313,7 +315,7 @@ pub fn result_chart_view(
                 .absolute(0.0, y - 6.0)
                 .child(
                     text(val.to_string())
-                        .font(TextStyle::new(10.0, 400.0).lh(12.0).features("'tnum' 1"))
+                        .font(fonts::style(font, 10.0, 400.0).lh(12.0).features("'tnum' 1"))
                         .color(subtle.alpha(0.7))
                         .nowrap(),
                 ),
@@ -331,7 +333,7 @@ pub fn result_chart_view(
                 .absolute(LEFT_M + plot_w + 8.0, y - 6.0)
                 .child(
                     text(e.to_string())
-                        .font(TextStyle::new(10.0, 400.0).lh(12.0).features("'tnum' 1"))
+                        .font(fonts::style(font, 10.0, 400.0).lh(12.0).features("'tnum' 1"))
                         .color(subtle.alpha(0.65))
                         .nowrap(),
                 ),
@@ -349,7 +351,7 @@ pub fn result_chart_view(
                     .absolute(x - 14.0, baseline_y + 8.0)
                     .child(
                         text(sec.to_string())
-                            .font(TextStyle::new(10.0, 400.0).lh(12.0).features("'tnum' 1"))
+                            .font(fonts::style(font, 10.0, 400.0).lh(12.0).features("'tnum' 1"))
                             .color(subtle.alpha(0.65))
                             .nowrap(),
                     ),
@@ -372,7 +374,7 @@ pub fn result_chart_view(
                         .fill(subtle)
                         .child(
                             text(format!("PB: {pb_wpm:.2}"))
-                                .font(TextStyle::new(10.0, 600.0).lh(12.0).features("'tnum' 1"))
+                                .font(fonts::style(font, 10.0, 600.0).lh(12.0).features("'tnum' 1"))
                                 .color(theme.bg)
                                 .nowrap(),
                         ),

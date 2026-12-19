@@ -1,6 +1,7 @@
 mod chart;
 mod config;
 mod engine;
+mod fonts;
 mod heatmap;
 mod icons;
 mod justify;
@@ -13,6 +14,7 @@ mod views;
 
 use std::time::Duration;
 
+use rune::tok::Family;
 use rune::{AppSpec, Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use config::{CaretStyle, Config, PRESET_FONT_SIZES, TestWidth, TextAlign};
@@ -22,9 +24,6 @@ use sound::SoundManager;
 use stats::{StatsSnapshot, StatsStore};
 use theme::{Theme, find_theme, next_theme_id};
 use views::LayoutCache;
-
-const APP_FONT_FAMILY: &str =
-    "\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", ui-monospace, monospace";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -53,6 +52,9 @@ pub struct AppState {
 
     pub layout_cache: LayoutCache,
     pub window_w: f32,
+    pub system_fonts: Vec<String>,
+    pub active_family: Family,
+    pub char_width_ratio: f32,
 
     pub caret_visible: bool,
     pub next_blink_at: Option<f64>,
@@ -92,6 +94,9 @@ impl AppState {
         };
         engine.reset(config.mode, start_limit);
         let window_w = (config.window_width as f32).max(640.0);
+        let system_fonts = fonts::list_system_mono_fonts();
+        let active_family = fonts::family_for(&config.font_family);
+        let char_width_ratio = fonts::measure_char_width_ratio(&config.font_family);
 
         let mut state = Self {
             config,
@@ -110,6 +115,9 @@ impl AppState {
             palette_selected: 0,
             layout_cache: LayoutCache::default(),
             window_w,
+            system_fonts,
+            active_family,
+            char_width_ratio,
             caret_visible: true,
             next_blink_at: None,
             next_tick_at: None,
@@ -144,8 +152,13 @@ impl AppState {
     pub fn refresh_layout(&mut self) {
         let arena_w = self.arena_width();
         let font_size = self.config.effective_font_size();
-        self.layout_cache
-            .ensure(&self.engine, font_size, arena_w, self.config.text_align);
+        self.layout_cache.ensure(
+            &self.engine,
+            font_size,
+            arena_w,
+            self.config.text_align,
+            self.char_width_ratio,
+        );
     }
 
     pub fn sync_timers(&mut self, now: f64, tx: &mut Tx) {
@@ -421,6 +434,8 @@ impl AppState {
         defaults.window_maximized = win_max;
         self.config = defaults;
         self.config.save();
+        self.active_family = fonts::family_for(&self.config.font_family);
+        self.char_width_ratio = fonts::measure_char_width_ratio(&self.config.font_family);
 
         self.sound.set_pack(&self.config.sound_click);
         self.sound.set_volume(self.config.sound_volume);
@@ -638,6 +653,18 @@ impl AppState {
     pub fn set_show_keytips(&mut self, show: bool) {
         self.config.show_keytips = show;
         self.config.save();
+    }
+
+    pub fn set_font_family(&mut self, name: &str) {
+        let clean = fonts::sanitize_font_name(name);
+        if self.config.font_family == clean {
+            return;
+        }
+        self.config.font_family = clean;
+        self.active_family = fonts::family_for(&self.config.font_family);
+        self.char_width_ratio = fonts::measure_char_width_ratio(&self.config.font_family);
+        self.config.save();
+        self.refresh_layout();
     }
 }
 
@@ -971,7 +998,7 @@ fn main() {
             ("settings", scene_settings),
         ],
         fonts: &[],
-        families: (APP_FONT_FAMILY, APP_FONT_FAMILY),
+        families: (fonts::DEFAULT_FONT_STACK, fonts::DEFAULT_FONT_STACK),
         setup: None,
         poll: Some(poll),
         on_key: Some(on_key),

@@ -1,4 +1,4 @@
-use rune::tok::TextStyle;
+use rune::tok::{Family, TextStyle};
 use rune::{
     Anim, Color, Curve, Cursor, Easing, El, Icon, MotionIntent, ScrollSpec, Span, Spring,
     Transition, Tx, col, el, icon, rich, row, spacer, text,
@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use crate::chart::result_chart_view;
 use crate::config::{CaretStyle, TextAlign};
 use crate::engine::{Engine, EngineState, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
+use crate::fonts;
 use crate::heatmap::heatmap_view;
 use crate::icons;
 use crate::stats::format_local_short;
@@ -38,6 +39,7 @@ pub struct LayoutCache {
     layout_version: u64,
     available_width: f32,
     font_size: u32,
+    char_width_milli: u32,
     text_align: Option<TextAlign>,
     pub lines: Vec<CanvasLine>,
     pub word_to_line: Vec<usize>,
@@ -49,21 +51,38 @@ pub struct LayoutCache {
 }
 
 impl LayoutCache {
-    pub fn matches(&self, engine: &Engine, font_size: u32, container_w: f32, align: TextAlign) -> bool {
-        let char_width = font_size as f32 * 0.60;
+    pub fn matches(
+        &self,
+        engine: &Engine,
+        font_size: u32,
+        container_w: f32,
+        align: TextAlign,
+        char_width_ratio: f32,
+    ) -> bool {
+        let ratio_milli = (char_width_ratio * 1000.0).round() as u32;
+        let char_width = font_size as f32 * char_width_ratio;
         let buffer = char_width * 2.5;
         let avail = (container_w - 8.0 - buffer).max(char_width * 4.0);
         self.layout_version == engine.layout_version
             && (self.available_width - avail).abs() < 1.0
             && self.font_size == font_size
+            && self.char_width_milli == ratio_milli
             && self.text_align == Some(align)
             && self.word_to_line.len() == engine.words.len()
             && !self.lines.is_empty()
     }
 
-    pub fn ensure(&mut self, engine: &Engine, font_size: u32, container_w: f32, align: TextAlign) {
+    pub fn ensure(
+        &mut self,
+        engine: &Engine,
+        font_size: u32,
+        container_w: f32,
+        align: TextAlign,
+        char_width_ratio: f32,
+    ) {
+        let ratio_milli = (char_width_ratio * 1000.0).round() as u32;
         let fs = font_size as f32;
-        let char_width = fs * 0.60;
+        let char_width = fs * char_width_ratio;
         let line_height = (fs * 1.28).round();
         let line_spacing = (line_height * 0.26).round();
         let line_pitch = line_height + line_spacing;
@@ -74,6 +93,7 @@ impl LayoutCache {
         if self.layout_version == engine.layout_version
             && (self.available_width - avail).abs() < 1.0
             && self.font_size == font_size
+            && self.char_width_milli == ratio_milli
             && self.text_align == Some(align)
             && self.word_to_line.len() == engine.words.len()
             && !self.lines.is_empty()
@@ -84,6 +104,7 @@ impl LayoutCache {
         self.layout_version = engine.layout_version;
         self.available_width = avail;
         self.font_size = font_size;
+        self.char_width_milli = ratio_milli;
         self.text_align = Some(align);
         self.char_width = char_width;
         self.line_height = line_height;
@@ -231,7 +252,7 @@ fn mode_button(
     interactive: bool,
     fixed_w: Option<f32>,
     ic: Option<&'static Icon>,
-    theme: &Theme,
+    (font, theme): (Family, &Theme),
 ) -> El {
     let fg = if active { theme.accent } else { theme.text_muted };
     let hover_fg = if active { theme.accent } else { theme.text };
@@ -258,9 +279,9 @@ fn mode_button(
         b = b.child(ic_el);
     }
     let style = if fixed_w.is_some() {
-        TextStyle::new(12.0, weight).features("'tnum' 1")
+        fonts::style(font, 12.0, weight).features("'tnum' 1")
     } else {
-        TextStyle::new(12.0, weight)
+        fonts::style(font, 12.0, weight)
     };
     let mut lbl = text(label.to_owned()).font(style).color(fg).nowrap();
     if interactive {
@@ -286,6 +307,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     let time_active = s.engine.mode == TestMode::Time;
     let punc_on = s.engine.punctuation_enabled;
     let num_on = s.engine.numbers_enabled;
+    let font = s.active_family;
 
     let mut punc_btn = mode_button(
         "mod-punctuation".to_owned(),
@@ -294,7 +316,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         interactive,
         None,
         Some(&icons::PUNCTUATION),
-        theme,
+        (font, theme),
     );
     let mut num_btn = mode_button(
         "mod-numbers".to_owned(),
@@ -303,7 +325,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         interactive,
         None,
         Some(&icons::NUMBERS),
-        theme,
+        (font, theme),
     );
     let mut words_btn = mode_button(
         "mode-words".to_owned(),
@@ -312,7 +334,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         interactive,
         None,
         Some(&icons::TYPE),
-        theme,
+        (font, theme),
     );
     let mut time_btn = mode_button(
         "mode-time".to_owned(),
@@ -321,7 +343,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         interactive,
         None,
         Some(&icons::CLOCK),
-        theme,
+        (font, theme),
     );
     if interactive {
         punc_btn = punc_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_punctuation(tx));
@@ -348,7 +370,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
                 interactive,
                 Some(30.0),
                 None,
-                theme,
+                (font, theme),
             );
             if interactive {
                 btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx));
@@ -365,7 +387,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
                 interactive,
                 Some(30.0),
                 None,
-                theme,
+                (font, theme),
             );
             if interactive {
                 btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx));
@@ -388,14 +410,16 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
 fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let arena_w = (win_w - 160.0).min(s.config.test_width.pixels()).max(420.0);
     let font_size = s.config.effective_font_size();
+    let font = s.active_family;
+    let ratio = s.char_width_ratio;
     let cache: Cow<'_, LayoutCache> = if s
         .layout_cache
-        .matches(&s.engine, font_size, arena_w, s.config.text_align)
+        .matches(&s.engine, font_size, arena_w, s.config.text_align, ratio)
     {
         Cow::Borrowed(&s.layout_cache)
     } else {
         let mut fresh = LayoutCache::default();
-        fresh.ensure(&s.engine, font_size, arena_w, s.config.text_align);
+        fresh.ensure(&s.engine, font_size, arena_w, s.config.text_align, ratio);
         Cow::Owned(fresh)
     };
     let is_idle = s.engine.state == EngineState::Idle;
@@ -422,7 +446,7 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .child(icon(&icons::GLOBE, 15.0).color(theme.text_subtle))
             .child(
                 text(format_language_label(s.engine.language))
-                    .font(TextStyle::new(14.0, 400.0))
+                    .font(fonts::style(font, 14.0, 400.0))
                     .color(theme.text_subtle),
             )
             .on_press(|s: &mut AppState, tx: &mut Tx| {
@@ -456,7 +480,7 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         };
         row().w_full().pl(effective_margin).child(
             text(hud_str)
-                .font(TextStyle::new(28.0, 700.0).features("'tnum' 1"))
+                .font(fonts::style(font, 28.0, 700.0).features("'tnum' 1"))
                 .color(color),
         )
     };
@@ -471,7 +495,7 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     let canvas = typing_canvas(s, &cache, arena_w, effective_margin, theme);
 
-    let footer = app_footer("typing-footer", win_w, is_idle, theme);
+    let footer = app_footer("typing-footer", win_w, is_idle, font, theme);
 
     let mut page = col()
         .key("typing-page")
@@ -498,8 +522,8 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .items_center()
             .opacity(if is_idle { 1.0 } else { 0.0 })
             .opacity_motion(Curve::tween(0.16, EASE_OUT))
-            .child(key_hint("esc", "restart test", theme))
-            .child(key_hint("tab", "command palette", theme));
+            .child(key_hint("esc", "restart test", font, theme))
+            .child(key_hint("tab", "command palette", font, theme));
         page = page.child(keytips);
     }
 
@@ -514,10 +538,11 @@ fn typing_canvas(
     theme: &Theme,
 ) -> El {
     let fs = s.config.effective_font_size() as f32;
+    let font = s.active_family;
     let line_h = cache.line_height.max(fs * 1.28);
     let line_spacing = cache.line_spacing.max((line_h * 0.26).round());
     let line_pitch = cache.line_pitch.max(line_h + line_spacing);
-    let char_w = cache.char_width.max(fs * 0.60);
+    let char_w = cache.char_width.max(fs * s.char_width_ratio);
     let box_h = 3.0 * line_h + 2.0 * line_spacing;
 
     let cur_idx = s.engine.current_word_index;
@@ -535,7 +560,7 @@ fn typing_canvas(
     let first_visible = active_line.saturating_sub(2);
     let last_visible = (active_line + 2).min(cache.lines.len().saturating_sub(1));
 
-    let mono_style = TextStyle::new(fs, 400.0).lh(line_h);
+    let mono_style = fonts::style(font, fs, 400.0).lh(line_h);
 
     let mut target_caret_x = effective_margin;
     let mut target_caret_y = active_line as f32 * line_pitch;
@@ -799,6 +824,7 @@ fn format_result_time(secs: i32) -> String {
 }
 
 fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
+    let font = s.active_family;
     let content_w = (win_w - 96.0).clamp(620.0, 1020.0);
     let hero_w = 152.0;
     let col_gap = 24.0;
@@ -830,30 +856,30 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_start()
         .child(
             text("test type")
-                .font(TextStyle::new(12.5, 400.0))
+                .font(fonts::style(font, 12.5, 400.0))
                 .color(theme.text_subtle),
         )
         .child(
             text(mode_line)
-                .font(TextStyle::new(15.0, 500.0).lh(20.0))
+                .font(fonts::style(font, 15.0, 500.0).lh(20.0))
                 .color(theme.accent),
         )
         .child(
             text(lang_label)
-                .font(TextStyle::new(15.0, 500.0).lh(20.0))
+                .font(fonts::style(font, 15.0, 500.0).lh(20.0))
                 .color(theme.accent),
         );
     if s.engine.punctuation_enabled {
         type_box = type_box.child(
             text("punctuation")
-                .font(TextStyle::new(15.0, 500.0).lh(20.0))
+                .font(fonts::style(font, 15.0, 500.0).lh(20.0))
                 .color(theme.accent),
         );
     }
     if s.engine.numbers_enabled {
         type_box = type_box.child(
             text("numbers")
-                .font(TextStyle::new(15.0, 500.0).lh(20.0))
+                .font(fonts::style(font, 15.0, 500.0).lh(20.0))
                 .color(theme.accent),
         );
     }
@@ -862,7 +888,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         "{}/{}/{}/{}",
         chars.correct, chars.incorrect, chars.extra, chars.missed
     );
-    let val_style = TextStyle::new(30.0, 600.0).lh(34.0).features("'tnum' 1");
+    let val_style = fonts::style(font, 30.0, 600.0).lh(34.0).features("'tnum' 1");
 
     // Monkeytype secondary stats row: no divider, all primary values in theme accent, left-aligned.
     let secondary_row = row()
@@ -872,10 +898,10 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_start()
         .justify_between()
         .child(type_box)
-        .child(mt_stat_col("raw", &raw_wpm.to_string(), val_style, theme))
-        .child(mt_stat_col("characters", &chars_str, val_style, theme))
-        .child(mt_stat_col("consistency", &format!("{con}%"), val_style, theme))
-        .child(mt_stat_col("time", &format_result_time(elapsed), val_style, theme));
+        .child(mt_stat_col("raw", &raw_wpm.to_string(), val_style, font, theme))
+        .child(mt_stat_col("characters", &chars_str, val_style, font, theme))
+        .child(mt_stat_col("consistency", &format!("{con}%"), val_style, font, theme))
+        .child(mt_stat_col("time", &format_result_time(elapsed), val_style, font, theme));
 
     let has_errors = !err_words.is_empty();
     let practice_tip = if has_errors {
@@ -943,13 +969,13 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .child(
             el().h(16.0).center().child(
                 text(s.result_action_hover.unwrap_or(""))
-                    .font(TextStyle::new(11.5, 400.0))
+                    .font(fonts::style(font, 11.5, 400.0))
                     .color(theme.text_subtle.alpha(0.78))
                     .nowrap(),
             ),
         );
 
-    let footer = app_footer("results-footer", win_w, true, theme);
+    let footer = app_footer("results-footer", win_w, true, font, theme);
 
     let pb_ref = if s.engine.is_practice {
         0.0
@@ -959,7 +985,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     let mut wpm_header = row().gap(8.0).items_center().child(
         text("wpm")
-            .font(TextStyle::new(17.0, 500.0))
+            .font(fonts::style(font, 17.0, 500.0))
             .color(theme.text_subtle),
     );
     if s.last_result_is_pb {
@@ -1003,7 +1029,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                         .child(
                                             text(net_wpm.to_string())
                                                 .font(
-                                                    TextStyle::new(64.0, 700.0)
+                                                    fonts::style(font, 64.0, 700.0)
                                                         .lh(66.0)
                                                         .features("'tnum' 1"),
                                                 )
@@ -1015,13 +1041,13 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                         .gap(2.0)
                                         .child(
                                             text("acc")
-                                                .font(TextStyle::new(17.0, 500.0))
+                                                .font(fonts::style(font, 17.0, 500.0))
                                                 .color(theme.text_subtle),
                                         )
                                         .child(
                                             text(format!("{acc}%"))
                                                 .font(
-                                                    TextStyle::new(64.0, 700.0)
+                                                    fonts::style(font, 64.0, 700.0)
                                                         .lh(66.0)
                                                         .features("'tnum' 1"),
                                                 )
@@ -1035,6 +1061,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                 pb_ref,
                                 s.chart_hover,
                                 chart_w,
+                                font,
                                 theme,
                             )
                             .key("results-chart"),
@@ -1048,6 +1075,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 }
 
 fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
+    let font = s.active_family;
     let content_w = (win_w - 64.0).clamp(620.0, 960.0);
     let snap = &s.stats_snapshot;
     let ov = snap.overview;
@@ -1103,7 +1131,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     )
                     .child(
                         text("back (esc)")
-                            .font(TextStyle::new(12.0, 500.0))
+                            .font(fonts::style(font, 12.0, 500.0))
                             .color(theme.text_subtle)
                             .group_color(theme.text)
                             .nowrap(),
@@ -1113,7 +1141,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         )
         .child(
             text("stats")
-                .font(TextStyle::new(16.0, 700.0))
+                .font(fonts::style(font, 16.0, 700.0))
                 .color(theme.text),
         )
         .child(
@@ -1134,7 +1162,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .cursor(Cursor::Pointer)
                             .child(
                                 text("export csv")
-                                    .font(TextStyle::new(12.0, 500.0))
+                                    .font(fonts::style(font, 12.0, 500.0))
                                     .color(theme.text)
                                     .nowrap(),
                             ),
@@ -1170,7 +1198,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                 } else {
                                     "clear"
                                 })
-                                .font(TextStyle::new(12.0, 500.0))
+                                .font(fonts::style(font, 12.0, 500.0))
                                 .color(theme.error)
                                 .nowrap(),
                             ),
@@ -1188,15 +1216,15 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .radius(10.0)
         .fill(theme.surface.alpha(0.32))
         .items_center()
-        .child(vital_col("best wpm", &(ov.best_wpm.round() as i32).to_string(), None, theme.accent, theme))
+        .child(vital_col("best wpm", &(ov.best_wpm.round() as i32).to_string(), None, theme.accent, font, theme))
         .child(v_sep())
-        .child(vital_col("tests", &ov.total_tests.to_string(), None, theme.text, theme))
+        .child(vital_col("tests", &ov.total_tests.to_string(), None, theme.text, font, theme))
         .child(v_sep())
-        .child(vital_col("time typing", &time_str, None, theme.text, theme))
+        .child(vital_col("time typing", &time_str, None, theme.text, font, theme))
         .child(v_sep())
-        .child(vital_col("words typed", &words_str, None, theme.text, theme))
+        .child(vital_col("words typed", &words_str, None, theme.text, font, theme))
         .child(v_sep())
-        .child(vital_col("streak", &streak_str, Some(&streak_sub), theme.text, theme));
+        .child(vital_col("streak", &streak_str, Some(&streak_sub), theme.text, font, theme));
 
     // Monkeytype-style 2-group personal bests (words | time).
     let peak_pb = snap
@@ -1234,12 +1262,12 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     .gap(2.0)
                     .child(
                         text(lbl)
-                            .font(TextStyle::new(11.0, 500.0).features("'tnum' 1"))
+                            .font(fonts::style(font, 11.0, 500.0).features("'tnum' 1"))
                             .color(theme.text_subtle),
                     )
                     .child(
                         text(val)
-                            .font(TextStyle::new(26.0, 800.0).lh(30.0).features("'tnum' 1"))
+                            .font(fonts::style(font, 26.0, 800.0).lh(30.0).features("'tnum' 1"))
                             .color(if is_top {
                                 theme.accent
                             } else if has_pb {
@@ -1250,7 +1278,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     )
                     .child(
                         text(acc_str)
-                            .font(TextStyle::new(11.0, 400.0).features("'tnum' 1"))
+                            .font(fonts::style(font, 11.0, 400.0).features("'tnum' 1"))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
             );
@@ -1265,7 +1293,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .fill(theme.surface.alpha(0.32))
             .child(
                 text(title.to_owned())
-                    .font(TextStyle::new(11.5, 600.0))
+                    .font(fonts::style(font, 11.5, 600.0))
                     .color(theme.text_subtle.alpha(0.8)),
             )
             .child(r)
@@ -1329,12 +1357,12 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
                 .child(
                     text("momentum")
-                        .font(TextStyle::new(13.0, 600.0))
+                        .font(fonts::style(font, 13.0, 600.0))
                         .color(theme.text_subtle),
                 )
                 .child(
                     text("peak vs lifetime vs last 10")
-                        .font(TextStyle::new(11.0, 400.0))
+                        .font(fonts::style(font, 11.0, 400.0))
                         .color(theme.text_subtle.alpha(0.65)),
                 ),
         )
@@ -1347,28 +1375,28 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .child(
                     el().grow(1.0).child(
                         text("metric")
-                            .font(TextStyle::new(11.0, 500.0))
+                            .font(fonts::style(font, 11.0, 500.0))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
                 )
                 .child(
                     el().w(120.0).justify_end().child(
                         text("peak")
-                            .font(TextStyle::new(11.0, 500.0))
+                            .font(fonts::style(font, 11.0, 500.0))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
                 )
                 .child(
                     el().w(120.0).justify_end().child(
                         text("lifetime")
-                            .font(TextStyle::new(11.0, 500.0))
+                            .font(fonts::style(font, 11.0, 500.0))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
                 )
                 .child(
                     el().w(130.0).justify_end().child(
                         text("last 10")
-                            .font(TextStyle::new(11.0, 500.0))
+                            .font(fonts::style(font, 11.0, 500.0))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
                 ),
@@ -1384,12 +1412,12 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .items_center()
                 .child(
                     text(rec.clone())
-                        .font(TextStyle::new(14.0, 700.0).features("'tnum' 1"))
+                        .font(fonts::style(font, 14.0, 700.0).features("'tnum' 1"))
                         .color(theme.text),
                 )
                 .child(
                     text("↑")
-                        .font(TextStyle::new(12.0, 700.0))
+                        .font(fonts::style(font, 12.0, 700.0))
                         .color(theme.accent),
                 ),
             Some(false) => row()
@@ -1397,17 +1425,17 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .items_center()
                 .child(
                     text(rec.clone())
-                        .font(TextStyle::new(14.0, 700.0).features("'tnum' 1"))
+                        .font(fonts::style(font, 14.0, 700.0).features("'tnum' 1"))
                         .color(theme.text),
                 )
                 .child(
                     text("↓")
-                        .font(TextStyle::new(12.0, 700.0))
+                        .font(fonts::style(font, 12.0, 700.0))
                         .color(theme.error),
                 ),
             None => row().child(
                 text(rec.clone())
-                    .font(TextStyle::new(14.0, 500.0))
+                    .font(fonts::style(font, 14.0, 500.0))
                     .color(theme.text_subtle),
             ),
         };
@@ -1415,21 +1443,21 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             r.child(
                 el().grow(1.0).child(
                     text(*lbl)
-                        .font(TextStyle::new(13.0, 500.0))
+                        .font(fonts::style(font, 13.0, 500.0))
                         .color(theme.text),
                 ),
             )
             .child(
                 el().w(120.0).justify_end().child(
                     text(best.clone())
-                        .font(TextStyle::new(14.0, 700.0).features("'tnum' 1"))
+                        .font(fonts::style(font, 14.0, 700.0).features("'tnum' 1"))
                         .color(theme.accent),
                 ),
             )
             .child(
                 el().w(120.0).justify_end().child(
                     text(avg.clone())
-                        .font(TextStyle::new(13.5, 400.0).features("'tnum' 1"))
+                        .font(fonts::style(font, 13.5, 400.0).features("'tnum' 1"))
                         .color(theme.text_subtle),
                 ),
             )
@@ -1469,7 +1497,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .cursor(Cursor::Pointer)
                 .child(
                     text(mode)
-                        .font(TextStyle::new(11.5, if active { 700.0 } else { 500.0 }))
+                        .font(fonts::style(font, 11.5, if active { 700.0 } else { 500.0 }))
                         .color(if active {
                             theme.accent_fg
                         } else {
@@ -1496,12 +1524,12 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         .items_center()
                         .child(
                             text("history")
-                                .font(TextStyle::new(13.0, 600.0))
+                                .font(fonts::style(font, 13.0, 600.0))
                                 .color(theme.text_subtle),
                         )
                         .child(
                             text(format!("{}", snap.total_filtered))
-                                .font(TextStyle::new(11.5, 400.0).features("'tnum' 1"))
+                                .font(fonts::style(font, 11.5, 400.0).features("'tnum' 1"))
                                 .color(theme.text_subtle.alpha(0.6)),
                         ),
                 )
@@ -1514,20 +1542,20 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .py(8.0)
                 .gap(12.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.05))
-                .child(hist_hdr("date", 148.0, false, theme))
-                .child(hist_hdr("mode", 104.0, false, theme))
-                .child(hist_hdr("wpm", 68.0, true, theme))
-                .child(hist_hdr("raw", 64.0, true, theme))
-                .child(hist_hdr("acc", 68.0, true, theme))
-                .child(hist_hdr("con", 68.0, true, theme))
-                .child(hist_hdr("chars", 150.0, true, theme)),
+                .child(hist_hdr("date", 148.0, false, font, theme))
+                .child(hist_hdr("mode", 104.0, false, font, theme))
+                .child(hist_hdr("wpm", 68.0, true, font, theme))
+                .child(hist_hdr("raw", 64.0, true, font, theme))
+                .child(hist_hdr("acc", 68.0, true, font, theme))
+                .child(hist_hdr("con", 68.0, true, font, theme))
+                .child(hist_hdr("chars", 150.0, true, font, theme)),
         );
 
     if snap.history.is_empty() {
         hist_section = hist_section.child(
             el().w_full().py(28.0).center().child(
                 text("no tests recorded yet")
-                    .font(TextStyle::new(13.0, 500.0))
+                    .font(fonts::style(font, 13.0, 500.0))
                     .color(theme.text_subtle),
             ),
         );
@@ -1570,16 +1598,16 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 hr = hr.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.035));
             }
             hist_section = hist_section.child(
-                hr.child(hist_cell(&format_local_short(item.timestamp), 148.0, theme.text_subtle, 400.0, false))
-                    .child(hist_cell(&mode_str, 104.0, theme.text, 500.0, false))
-                    .child(hist_cell(&(item.wpm.round() as i32).to_string(), 68.0, theme.accent, 700.0, true))
-                    .child(hist_cell(&(item.raw_wpm.round() as i32).to_string(), 64.0, theme.text_subtle, 400.0, true))
-                    .child(hist_cell(&format!("{:.0}%", item.accuracy), 68.0, theme.text, 500.0, true))
-                    .child(hist_cell(&format!("{:.0}%", item.consistency), 68.0, theme.text_subtle, 400.0, true))
+                hr.child(hist_cell(&format_local_short(item.timestamp), 148.0, theme.text_subtle, 400.0, false, font))
+                    .child(hist_cell(&mode_str, 104.0, theme.text, 500.0, false, font))
+                    .child(hist_cell(&(item.wpm.round() as i32).to_string(), 68.0, theme.accent, 700.0, true, font))
+                    .child(hist_cell(&(item.raw_wpm.round() as i32).to_string(), 64.0, theme.text_subtle, 400.0, true, font))
+                    .child(hist_cell(&format!("{:.0}%", item.accuracy), 68.0, theme.text, 500.0, true, font))
+                    .child(hist_cell(&format!("{:.0}%", item.consistency), 68.0, theme.text_subtle, 400.0, true, font))
                     .child(
                         el().w(150.0).grow(1.0).justify_end().child(
                             rich(chars_str, c_spans)
-                                .font(TextStyle::new(12.5, 500.0).features("'tnum' 1"))
+                                .font(fonts::style(font, 12.5, 500.0).features("'tnum' 1"))
                                 .nowrap(),
                         ),
                     ),
@@ -1602,7 +1630,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .cursor(Cursor::Pointer)
                             .child(
                                 text(label)
-                                    .font(TextStyle::new(12.0, 500.0).features("'tnum' 1"))
+                                    .font(fonts::style(font, 12.0, 500.0).features("'tnum' 1"))
                                     .color(theme.text),
                             ),
                     )
@@ -1628,7 +1656,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .pt(8.0)
                 .child(
                     text(msg.clone())
-                        .font(TextStyle::new(12.0, 500.0))
+                        .font(fonts::style(font, 12.0, 500.0))
                         .color(theme.accent),
                 ),
         );
@@ -1646,6 +1674,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             snap.period_tests,
             s.heatmap_hover,
             content_w,
+            font,
             theme,
         ))
         .child(mom_box)
@@ -1662,7 +1691,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     )
 }
 
-fn vital_col(label: &str, value: &str, sub: Option<&str>, color: Color, theme: &Theme) -> El {
+fn vital_col(label: &str, value: &str, sub: Option<&str>, color: Color, font: Family, theme: &Theme) -> El {
     let mut c = col()
         .grow(1.0)
         .min_w(0.0)
@@ -1670,57 +1699,57 @@ fn vital_col(label: &str, value: &str, sub: Option<&str>, color: Color, theme: &
         .gap(2.0)
         .child(
             text(label.to_owned())
-                .font(TextStyle::new(11.0, 500.0))
+                .font(fonts::style(font, 11.0, 500.0))
                 .color(theme.text_subtle),
         )
         .child(
             text(value.to_owned())
-                .font(TextStyle::new(26.0, 800.0).lh(30.0).features("'tnum' 1"))
+                .font(fonts::style(font, 26.0, 800.0).lh(30.0).features("'tnum' 1"))
                 .color(color),
         );
     if let Some(sub_text) = sub {
         c = c.child(
             text(sub_text.to_owned())
-                .font(TextStyle::new(10.5, 400.0).features("'tnum' 1"))
+                .font(fonts::style(font, 10.5, 400.0).features("'tnum' 1"))
                 .color(theme.text_subtle.alpha(0.7)),
         );
     }
     c
 }
 
-fn hist_hdr(label: &str, width: f32, align_end: bool, theme: &Theme) -> El {
+fn hist_hdr(label: &str, width: f32, align_end: bool, font: Family, theme: &Theme) -> El {
     let mut cell = el().w(width).grow(1.0);
     if align_end {
         cell = cell.justify_end();
     }
     cell.child(
         text(label.to_owned())
-            .font(TextStyle::new(11.0, 500.0))
+            .font(fonts::style(font, 11.0, 500.0))
             .color(theme.text_subtle.alpha(0.75))
             .nowrap(),
     )
 }
 
-fn hist_cell(val: &str, width: f32, color: Color, weight: f32, align_end: bool) -> El {
+fn hist_cell(val: &str, width: f32, color: Color, weight: f32, align_end: bool, font: Family) -> El {
     let mut cell = el().w(width).grow(1.0);
     if align_end {
         cell = cell.justify_end();
     }
     cell.child(
         text(val.to_owned())
-            .font(TextStyle::new(12.5, weight).features("'tnum' 1"))
+            .font(fonts::style(font, 12.5, weight).features("'tnum' 1"))
             .color(color)
             .nowrap(),
     )
 }
 
-fn mt_stat_col(label: &str, value: &str, style: TextStyle, theme: &Theme) -> El {
+fn mt_stat_col(label: &str, value: &str, style: TextStyle, font: Family, theme: &Theme) -> El {
     col()
         .gap(2.0)
         .items_start()
         .child(
             text(label.to_owned())
-                .font(TextStyle::new(12.5, 400.0))
+                .font(fonts::style(font, 12.5, 400.0))
                 .color(theme.text_subtle),
         )
         .child(text(value.to_owned()).font(style).color(theme.accent))
@@ -1764,18 +1793,18 @@ fn result_icon_btn(
     })
 }
 
-fn app_footer(key: &'static str, win_w: f32, interactive: bool, theme: &Theme) -> El {
+fn app_footer(key: &'static str, win_w: f32, interactive: bool, font: Family, theme: &Theme) -> El {
     let content_w = (win_w - 96.0).clamp(620.0, 1020.0);
     let footer_w = (win_w - 160.0).max(content_w);
     let theme_label = theme.name.to_lowercase();
     let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
 
-    let mut palette_btn = footer_link("footer-palette", &icons::COMMAND, "palette", interactive, theme);
-    let mut stats_btn = footer_link("footer-stats", &icons::CHART, "stats", interactive, theme);
-    let mut settings_btn = footer_link("footer-settings", &icons::SETTINGS, "settings", interactive, theme);
-    let mut shortcuts_btn = footer_link("footer-shortcuts", &icons::KEYBOARD, "shortcuts", interactive, theme);
-    let mut theme_btn = footer_link("footer-theme", &icons::PALETTE, &theme_label, interactive, theme);
-    let mut version_btn = footer_link("footer-version", &icons::GIT_BRANCH, &version_label, interactive, theme);
+    let mut palette_btn = footer_link("footer-palette", &icons::COMMAND, "palette", interactive, font, theme);
+    let mut stats_btn = footer_link("footer-stats", &icons::CHART, "stats", interactive, font, theme);
+    let mut settings_btn = footer_link("footer-settings", &icons::SETTINGS, "settings", interactive, font, theme);
+    let mut shortcuts_btn = footer_link("footer-shortcuts", &icons::KEYBOARD, "shortcuts", interactive, font, theme);
+    let mut theme_btn = footer_link("footer-theme", &icons::PALETTE, &theme_label, interactive, font, theme);
+    let mut version_btn = footer_link("footer-version", &icons::GIT_BRANCH, &version_label, interactive, font, theme);
 
     if interactive {
         palette_btn = palette_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.open_palette(tx));
@@ -1822,11 +1851,12 @@ fn footer_link(
     ic: &'static Icon,
     label: &str,
     interactive: bool,
+    font: Family,
     theme: &Theme,
 ) -> El {
     let mut ic_el = icon(ic, 13.0).color(theme.text_subtle);
     let mut lbl = text(label.to_owned())
-        .font(TextStyle::new(12.0, 500.0))
+        .font(fonts::style(font, 12.0, 500.0))
         .color(theme.text_subtle)
         .nowrap();
     let mut r = row()
@@ -1845,7 +1875,7 @@ fn footer_link(
     r.child(ic_el).child(lbl)
 }
 
-fn key_hint(key: &str, desc: &str, theme: &Theme) -> El {
+fn key_hint(key: &str, desc: &str, font: Family, theme: &Theme) -> El {
     row()
         .gap(7.0)
         .items_center()
@@ -1856,14 +1886,14 @@ fn key_hint(key: &str, desc: &str, theme: &Theme) -> El {
                 .fill(theme.text_subtle)
                 .child(
                     text(key.to_owned())
-                        .font(TextStyle::new(10.0, 600.0).lh(11.0))
+                        .font(fonts::style(font, 10.0, 600.0).lh(11.0))
                         .color(theme.bg)
                         .nowrap(),
                 ),
         )
         .child(
             text(format!("- {desc}"))
-                .font(TextStyle::new(11.5, 400.0))
+                .font(fonts::style(font, 11.5, 400.0))
                 .color(theme.text_subtle)
                 .nowrap(),
         )

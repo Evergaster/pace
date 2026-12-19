@@ -1,5 +1,5 @@
 use rune::text_input;
-use rune::tok::TextStyle;
+use rune::tok::{Family, TextStyle};
 use rune::{
     Align, Anim, Color, Curve, Cursor, Drag, Easing, El, Icon, Key, KeyEvent, Phase, ScrollSpec,
     Shadow, Side, Span, Transition, Tx, col, el, icon, rich, row, rule, text,
@@ -7,6 +7,7 @@ use rune::{
 
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, PRESET_UI_SCALES, TestWidth, TextAlign};
 use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
+use crate::fonts;
 use crate::icons;
 use crate::theme::{Theme, themes};
 use crate::AppState;
@@ -34,6 +35,7 @@ struct SettingsPal {
     marker: Color,
     toggle_off: Color,
     thumb_off: Color,
+    font: Family,
 }
 
 fn lin_to_srgb(v: f32) -> f32 {
@@ -68,7 +70,7 @@ fn srgb_lum(c: Color) -> f32 {
     0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 }
 
-fn settings_pal(theme: &Theme) -> SettingsPal {
+fn settings_pal(theme: &Theme, font: Family) -> SettingsPal {
     let dark = srgb_lum(theme.bg) < 0.25;
     let dir = if dark { 1.0 } else { -1.0 };
     let ink_ref = if dark { Color::WHITE } else { Color::BLACK };
@@ -95,6 +97,7 @@ fn settings_pal(theme: &Theme) -> SettingsPal {
         } else {
             Color::WHITE
         },
+        font,
     }
 }
 
@@ -115,12 +118,12 @@ fn ring_out(c: Color) -> Shadow {
     }
 }
 
-fn mono(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight)
+fn mono(sp: &SettingsPal, size: f32, weight: f32) -> TextStyle {
+    fonts::style(sp.font, size, weight)
 }
 
-fn mono_tnum(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).features("'tnum' 1")
+fn mono_tnum(sp: &SettingsPal, size: f32, weight: f32) -> TextStyle {
+    fonts::style(sp.font, size, weight).features("'tnum' 1")
 }
 
 fn tactile(e: El) -> El {
@@ -212,7 +215,7 @@ fn dropdown_trigger(
     inner = inner
         .child(
             text(label.to_owned())
-                .font(mono_tnum(12.0, 500.0))
+                .font(mono_tnum(sp, 12.0, 500.0))
                 .color(sp.ink)
                 .nowrap(),
         )
@@ -252,7 +255,7 @@ fn caret_card(style: CaretStyle, label: &str, selected: bool, sp: &SettingsPal) 
     let fs = 11.0_f32;
     let char_w = fs * 0.60;
     let lh = 16.0_f32;
-    let t_style = mono(fs, 400.0).lh(lh);
+    let t_style = mono(sp, fs, 400.0).lh(lh);
     let spans = vec![
         Span::new(0, typed.len()).color(sp.ink.alpha(0.9)),
         Span::new(typed.len(), typed.len() + 1).color(if selected && style == CaretStyle::Block {
@@ -329,7 +332,7 @@ fn caret_card(style: CaretStyle, label: &str, selected: bool, sp: &SettingsPal) 
                 .center()
                 .child(
                     text(label.to_owned())
-                        .font(mono(11.0, if selected { 600.0 } else { 500.0 }))
+                        .font(mono(sp, 11.0, if selected { 600.0 } else { 500.0 }))
                         .color(if selected { sp.ink } else { sp.muted })
                         .group_color(sp.ink)
                         .nowrap(),
@@ -489,7 +492,7 @@ fn stepped_slider(
     let prefix = format!("{summary_label}:");
     let full_summary = format!("{prefix} {summary_desc}");
     let summary = rich(full_summary, vec![Span::new(0, prefix.len()).color(sp.ink)])
-        .font(mono(11.5, 400.0).lh(17.0))
+        .font(mono(sp, 11.5, 400.0).lh(17.0))
         .color(sp.muted);
 
     col()
@@ -500,10 +503,10 @@ fn stepped_slider(
             col()
                 .w_full()
                 .gap(4.0)
-                .child(text(title.to_owned()).font(mono(12.5, 500.0)).color(sp.ink))
+                .child(text(title.to_owned()).font(mono(sp, 12.5, 500.0)).color(sp.ink))
                 .child(
                     text(desc.to_owned())
-                        .font(mono(11.5, 400.0).lh(17.0))
+                        .font(mono(sp, 11.5, 400.0).lh(17.0))
                         .color(sp.muted),
                 ),
         )
@@ -526,12 +529,12 @@ fn setting_row(key: &'static str, title: &str, desc: &str, control: El, sp: &Set
                 .gap(4.0)
                 .child(
                     text(title.to_owned())
-                        .font(mono(12.5, 500.0).lh(16.0))
+                        .font(mono(sp, 12.5, 500.0).lh(16.0))
                         .color(sp.ink),
                 )
                 .child(
                     text(desc.to_owned())
-                        .font(mono(11.5, 400.0).lh(17.0))
+                        .font(mono(sp, 11.5, 400.0).lh(17.0))
                         .color(sp.muted),
                 ),
         )
@@ -559,12 +562,12 @@ fn setting_row_wrap(
                 .gap(4.0)
                 .child(
                     text(title.to_owned())
-                        .font(mono(12.5, 500.0).lh(16.0))
+                        .font(mono(sp, 12.5, 500.0).lh(16.0))
                         .color(sp.ink),
                 )
                 .child(
                     text(desc.to_owned())
-                        .font(mono(11.5, 400.0).lh(17.0))
+                        .font(mono(sp, 11.5, 400.0).lh(17.0))
                         .color(sp.muted),
                 ),
         )
@@ -599,7 +602,7 @@ fn section_group(key: &'static str, label: &str, sp: &SettingsPal, rows: Vec<El>
         .child_exit_motion(Anim::INSTANT)
         .child(
             text(label.to_owned())
-                .font(mono(12.5, 500.0).lh(16.0))
+                .font(mono(sp, 12.5, 500.0).lh(16.0))
                 .color(sp.ink),
         )
         .child(card)
@@ -629,7 +632,7 @@ fn nav_item(
         .child(icon(ic, 15.0).color(ink).group_color(sp.ink))
         .child(
             text(label.to_owned())
-                .font(mono(12.0, if active { 500.0 } else { 400.0 }).lh(16.0))
+                .font(mono(sp, 12.0, if active { 500.0 } else { 400.0 }).lh(16.0))
                 .color(ink)
                 .group_color(sp.ink)
                 .nowrap(),
@@ -651,7 +654,7 @@ fn dropdown_option(
     }
     left = left.child(
         text(label)
-            .font(mono_tnum(12.0, if selected { 500.0 } else { 400.0 }).lh(16.0))
+            .font(mono_tnum(sp, 12.0, if selected { 500.0 } else { 400.0 }).lh(16.0))
             .color(sp.ink)
             .truncate(),
     );
@@ -773,6 +776,36 @@ fn build_dropdown_menu(
                     })
                     .collect(),
             ),
+            "font_family" => {
+                let mut opts = Vec::with_capacity(s.system_fonts.len() + 1);
+                opts.push(dropdown_option(
+                    "dd-opt-font-default".to_owned(),
+                    None,
+                    fonts::DEFAULT_FONT_LABEL.to_owned(),
+                    s.config.font_family.is_empty(),
+                    sp,
+                    |s, _tx| {
+                        s.set_font_family("");
+                        s.close_settings_dropdown();
+                    },
+                ));
+                for name in &s.system_fonts {
+                    let chosen = name.clone();
+                    let active = s.config.font_family.eq_ignore_ascii_case(name);
+                    opts.push(dropdown_option(
+                        format!("dd-opt-font-{}", name.to_lowercase().replace(' ', "-")),
+                        None,
+                        name.clone(),
+                        active,
+                        sp,
+                        move |s, _tx| {
+                            s.set_font_family(&chosen);
+                            s.close_settings_dropdown();
+                        },
+                    ));
+                }
+                ("dd-font-family", "Font family", 268.0, opts)
+            }
             "text_align" => (
                 "dd-text-align",
                 "Alignment",
@@ -976,7 +1009,7 @@ fn build_dropdown_menu(
                 .pb(4.0)
                 .child(
                     text(heading.to_owned())
-                        .font(mono(11.0, 500.0).lh(14.0))
+                        .font(mono(sp, 11.0, 500.0).lh(14.0))
                         .color(sp.muted),
                 ),
         );
@@ -1015,7 +1048,7 @@ fn shortcut_row(key_id: &'static str, keys: &str, desc: &str, sp: &SettingsPal) 
         .gap(16.0)
         .child(
             text(desc.to_owned())
-                .font(mono(12.0, 400.0).lh(16.0))
+                .font(mono(sp, 12.0, 400.0).lh(16.0))
                 .color(sp.ink),
         )
         .child(
@@ -1026,7 +1059,7 @@ fn shortcut_row(key_id: &'static str, keys: &str, desc: &str, sp: &SettingsPal) 
                 .box_shadow(ring_in(sp.border_muted))
                 .child(
                     text(keys.to_owned())
-                        .font(mono(11.0, 500.0).lh(14.0))
+                        .font(mono(sp, 11.0, 500.0).lh(14.0))
                         .color(sp.muted)
                         .nowrap(),
                 ),
@@ -1073,7 +1106,7 @@ fn category_label(id: &str) -> &'static str {
 }
 
 pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme) -> El {
-    let sp = settings_pal(theme);
+    let sp = settings_pal(theme, s.active_family);
     let raw_query = s.settings_query.text.trim().to_lowercase();
     let is_searching = !raw_query.is_empty();
     let active_cat = if is_searching {
@@ -1087,7 +1120,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
     let search_focused = s.settings_query.focused;
     let search_lit = search_focused || is_searching;
 
-    let search_input = text_input(&s.settings_query, mono(12.0, 400.0).lh(16.0))
+    let search_input = text_input(&s.settings_query, mono(&sp, 12.0, 400.0).lh(16.0))
         .key("settings-query")
         .label("Search settings")
         .single_line()
@@ -1139,7 +1172,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 .center()
                 .hover(sp.layer3)
                 .cursor(Cursor::Pointer)
-                .child(text("×").font(mono(12.0, 500.0).lh(12.0)).color(sp.muted))
+                .child(text("×").font(mono(&sp, 12.0, 500.0).lh(12.0)).color(sp.muted))
                 .on_press(|s: &mut AppState, tx: &mut Tx| s.clear_settings_query(tx)),
         );
     }
@@ -1161,7 +1194,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             .child(icon(&icons::ARROW_LEFT, 13.5).color(sp.muted).group_color(sp.ink))
             .child(
                 text("Back to app")
-                    .font(mono(12.0, 500.0).lh(16.0))
+                    .font(mono(&sp, 12.0, 500.0).lh(16.0))
                     .color(sp.muted)
                     .group_color(sp.ink)
                     .nowrap(),
@@ -1249,6 +1282,23 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "UI scale",
             "Follow OS text scaling or lock interface zoom",
             dropdown_trigger("dd-ui-scale", "ui_scale", dd_open("ui_scale"), None, &lbl, &sp),
+            &sp,
+        )
+    };
+    let font_family_row = || {
+        let lbl = fonts::display_label(&s.config.font_family);
+        setting_row(
+            "row-font-family",
+            "Font family",
+            "Choose any installed monospace font from your system",
+            dropdown_trigger(
+                "dd-font-family",
+                "font_family",
+                dd_open("font_family"),
+                None,
+                &lbl,
+                &sp,
+            ),
             &sp,
         )
     };
@@ -1470,12 +1520,12 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 .gap(4.0)
                 .child(
                     text(page_title)
-                        .font(mono(15.5, 600.0).lh(20.0))
+                        .font(mono(&sp, 15.5, 600.0).lh(20.0))
                         .color(sp.ink),
                 )
                 .child(
                     text(page_sub)
-                        .font(mono(12.0, 400.0).lh(18.0))
+                        .font(mono(&sp, 12.0, 400.0).lh(18.0))
                         .color(sp.muted),
                 ),
         )
@@ -1515,7 +1565,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                         } else {
                             "Reset defaults"
                         })
-                        .font(mono(11.5, 500.0).lh(16.0))
+                        .font(mono(&sp, 11.5, 500.0).lh(16.0))
                         .color(if s.reset_confirming {
                             sp.error
                         } else {
@@ -1559,6 +1609,10 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         }
         if matches_query(&raw_query, &["font", "size", "scale", "text", "zoom"]) {
             appearance_rows.push(font_row());
+        }
+        if matches_query(&raw_query, &["font", "family", "typeface", "mono", "system", &s.config.font_family]) {
+            appearance_rows.push(font_family_row());
+            visible_dropdowns.push("font_family");
         }
         if matches_query(&raw_query, &["ui", "scale", "zoom", "dpi", "display", "auto"]) {
             appearance_rows.push(ui_scale_row());
@@ -1654,7 +1708,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     .items_center()
                     .child(
                         text(format!("No settings match \"{}\"", s.settings_query.text.trim()))
-                            .font(mono(12.5, 500.0))
+                            .font(mono(&sp, 12.5, 500.0))
                             .color(sp.ink),
                     )
                     .child(
@@ -1671,7 +1725,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                                 .cursor(Cursor::Pointer)
                                 .child(
                                     text("Clear search")
-                                        .font(mono(11.5, 500.0))
+                                        .font(mono(&sp, 11.5, 500.0))
                                         .color(sp.ink),
                                 ),
                         )
@@ -1689,6 +1743,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     vec![
                         caret_row(),
                         theme_row(),
+                        font_family_row(),
                         ui_scale_row(),
                         font_row(),
                         align_row(),
@@ -1697,7 +1752,13 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                         keytips_row(),
                     ],
                 ));
-                visible_dropdowns.extend(["theme", "ui_scale", "text_align", "test_width"]);
+                visible_dropdowns.extend([
+                    "theme",
+                    "font_family",
+                    "ui_scale",
+                    "text_align",
+                    "test_width",
+                ]);
             }
             "typing" => {
                 groups.push(section_group(
@@ -1775,7 +1836,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                                     .box_shadow(ring_in(sp.border_muted))
                                     .child(
                                         text("P")
-                                            .font(mono(12.5, 600.0).lh(14.0))
+                                            .font(mono(&sp, 12.5, 600.0).lh(14.0))
                                             .color(sp.ink),
                                     ),
                             )
@@ -1784,12 +1845,12 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                                     .gap(2.0)
                                     .child(
                                         text("pace")
-                                            .font(mono(12.5, 500.0).lh(16.0))
+                                            .font(mono(&sp, 12.5, 500.0).lh(16.0))
                                             .color(sp.ink),
                                     )
                                     .child(
                                         text("Minimalist native typing test")
-                                            .font(mono(11.5, 400.0).lh(16.0))
+                                            .font(mono(&sp, 11.5, 400.0).lh(16.0))
                                             .color(sp.muted),
                                     ),
                             ),
@@ -1802,7 +1863,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             .box_shadow(ring_in(sp.border_muted))
                             .child(
                                 text("v0.1.0")
-                                    .font(mono_tnum(11.0, 500.0).lh(14.0))
+                                    .font(mono_tnum(&sp, 11.0, 500.0).lh(14.0))
                                     .color(sp.muted),
                             ),
                     );
@@ -1818,7 +1879,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             "Renderer",
                             "GPU-accelerated UI runtime",
                             text("Rune · Vulkan")
-                                .font(mono(12.0, 500.0))
+                                .font(mono(&sp, 12.0, 500.0))
                                 .color(sp.muted),
                             &sp,
                         ),
@@ -1832,7 +1893,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                                 .child(theme_dots(theme, 8.0))
                                 .child(
                                     text(theme.name)
-                                        .font(mono(12.0, 500.0))
+                                        .font(mono(&sp, 12.0, 500.0))
                                         .color(sp.muted)
                                         .nowrap(),
                                 ),
@@ -1843,7 +1904,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             "Config file",
                             &s.config.path.display().to_string(),
                             text("config.ini")
-                                .font(mono(11.5, 500.0))
+                                .font(mono(&sp, 11.5, 500.0))
                                 .color(sp.muted),
                             &sp,
                         ),
@@ -1870,13 +1931,21 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     "grp-display",
                     "Arena",
                     &sp,
-                    vec![ui_scale_row(), font_row(), width_row(), align_row(), keytips_row()],
+                    vec![
+                        font_family_row(),
+                        ui_scale_row(),
+                        font_row(),
+                        width_row(),
+                        align_row(),
+                        keytips_row(),
+                    ],
                 ));
                 visible_dropdowns.extend([
                     "theme",
                     "language",
                     "mode",
                     "limit",
+                    "font_family",
                     "ui_scale",
                     "test_width",
                     "text_align",
@@ -1898,7 +1967,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         body = body.child(
             el().key("settings-toast").child(
                 text(msg.clone())
-                    .font(mono(12.0, 500.0))
+                    .font(mono(&sp, 12.0, 500.0))
                     .color(sp.accent),
             ),
         );
