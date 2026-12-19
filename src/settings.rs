@@ -5,7 +5,7 @@ use rune::{
     Shadow, Side, Span, Transition, Tx, col, el, rich, row, rule, text,
 };
 
-use crate::config::{CaretStyle, PRESET_FONT_SIZES, TestWidth, TextAlign};
+use crate::config::{CaretStyle, PRESET_FONT_SIZES, PRESET_UI_SCALES, TestWidth, TextAlign};
 use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
 use crate::icons::{
     icon_arrow_left, icon_check, icon_chevron_down, icon_command, icon_info, icon_keyboard,
@@ -678,9 +678,23 @@ fn dropdown_option(
     r.on_press(on_press)
 }
 
+fn ui_scale_label(percent: u32, system_scale: f32) -> String {
+    if percent == 0 {
+        let sys_pct = if system_scale.is_finite() && system_scale > 0.0 {
+            (system_scale.clamp(0.75, 2.5) * 100.0).round() as u32
+        } else {
+            100
+        };
+        format!("Auto ({sys_pct}%)")
+    } else {
+        format!("{percent}%")
+    }
+}
+
 fn build_dropdown_menu(
     dd_id: &'static str,
     s: &AppState,
+    system_scale: f32,
     sp: &SettingsPal,
 ) -> Option<(&'static str, El)> {
     let (trigger_key, heading, width, options): (&'static str, &'static str, f32, Vec<El>) =
@@ -734,6 +748,28 @@ fn build_dropdown_menu(
                             sp,
                             move |s, _tx| {
                                 s.set_theme(tid);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
+            ),
+            "ui_scale" => (
+                "dd-ui-scale",
+                "UI scale",
+                176.0,
+                PRESET_UI_SCALES
+                    .iter()
+                    .map(|&pct| {
+                        let active = s.config.ui_scale == pct;
+                        dropdown_option(
+                            format!("dd-opt-scale-{pct}"),
+                            None,
+                            ui_scale_label(pct, system_scale),
+                            active,
+                            sp,
+                            move |s, _tx| {
+                                s.set_ui_scale(pct);
                                 s.close_settings_dropdown();
                             },
                         )
@@ -1039,7 +1075,7 @@ fn category_label(id: &str) -> &'static str {
     }
 }
 
-pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
+pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme) -> El {
     let sp = settings_pal(theme);
     let raw_query = s.settings_query.text.trim().to_lowercase();
     let is_searching = !raw_query.is_empty();
@@ -1203,6 +1239,16 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     s.set_font_size(target);
                 }
             },
+        )
+    };
+    let ui_scale_row = || {
+        let lbl = ui_scale_label(s.config.ui_scale, system_scale);
+        setting_row(
+            "row-ui-scale",
+            "UI scale",
+            "Follow OS text scaling or lock interface zoom",
+            dropdown_trigger("dd-ui-scale", "ui_scale", dd_open("ui_scale"), None, &lbl, &sp),
+            &sp,
         )
     };
     let align_row = || {
@@ -1491,6 +1537,10 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         if matches_query(&raw_query, &["font", "size", "scale", "text", "zoom"]) {
             appearance_rows.push(font_row());
         }
+        if matches_query(&raw_query, &["ui", "scale", "zoom", "dpi", "display", "auto"]) {
+            appearance_rows.push(ui_scale_row());
+            visible_dropdowns.push("ui_scale");
+        }
         if matches_query(&raw_query, &["text", "align", "left", "center", "right", "justify"]) {
             appearance_rows.push(align_row());
             visible_dropdowns.push("text_align");
@@ -1613,13 +1663,14 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     vec![
                         caret_row(),
                         theme_row(),
+                        ui_scale_row(),
                         font_row(),
                         align_row(),
                         width_row(),
                         smooth_row(),
                     ],
                 ));
-                visible_dropdowns.extend(["theme", "text_align", "test_width"]);
+                visible_dropdowns.extend(["theme", "ui_scale", "text_align", "test_width"]);
             }
             "typing" => {
                 groups.push(section_group(
@@ -1792,9 +1843,17 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     "grp-display",
                     "Arena",
                     &sp,
-                    vec![font_row(), width_row(), align_row()],
+                    vec![ui_scale_row(), font_row(), width_row(), align_row()],
                 ));
-                visible_dropdowns.extend(["theme", "language", "mode", "limit", "test_width", "text_align"]);
+                visible_dropdowns.extend([
+                    "theme",
+                    "language",
+                    "mode",
+                    "limit",
+                    "ui_scale",
+                    "test_width",
+                    "text_align",
+                ]);
             }
         }
     }
@@ -1986,7 +2045,7 @@ pub fn settings_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     if let Some(dd_id) = s.settings_dropdown
         && visible_dropdowns.contains(&dd_id)
-        && let Some((trigger_key, menu)) = build_dropdown_menu(dd_id, s, &sp)
+        && let Some((trigger_key, menu)) = build_dropdown_menu(dd_id, s, system_scale, &sp)
     {
         page = page
             .child(

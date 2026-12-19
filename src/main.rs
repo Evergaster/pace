@@ -619,6 +619,12 @@ impl AppState {
             self.sound.play_click();
         }
     }
+
+    pub fn set_ui_scale(&mut self, percent: u32) {
+        let val = if percent == 0 { 0 } else { percent.clamp(75, 200) };
+        self.config.ui_scale = val;
+        self.config.save();
+    }
 }
 
 impl Default for AppState {
@@ -628,7 +634,9 @@ impl Default for AppState {
 }
 
 fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    views::app_view(s, cx.window_size())
+    let system_scale = cx.system_text_scale();
+    cx.zoom(s.config.effective_ui_scale(system_scale));
+    views::app_view(s, cx.window_size(), system_scale)
 }
 
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {

@@ -156,7 +156,7 @@ impl LayoutCache {
     }
 }
 
-pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
+pub fn app_view(s: &AppState, window_size: (f32, f32), system_scale: f32) -> El {
     let t = s.theme();
     let win_w = window_size.0.max(640.0);
     let body = match s.page {
@@ -222,7 +222,7 @@ pub fn app_view(s: &AppState, window_size: (f32, f32)) -> El {
             shell
         }
         Page::Stats => stats_page(s, win_w, t),
-        Page::Settings => crate::settings::settings_page(s, win_w, t),
+        Page::Settings => crate::settings::settings_page(s, win_w, system_scale, t),
     };
 
     let mut root = col()
