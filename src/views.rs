@@ -1,7 +1,7 @@
 use rune::tok::TextStyle;
 use rune::{
-    Anim, Color, Curve, Cursor, Easing, El, Family, MotionIntent, ScrollSpec, Span, Spring,
-    Transition, Tx, col, el, rich, row, spacer, text,
+    Anim, Color, Curve, Cursor, Easing, El, MotionIntent, ScrollSpec, Span, Spring, Transition,
+    Tx, col, el, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -19,7 +19,6 @@ use crate::stats::format_local_short;
 use crate::theme::Theme;
 use crate::{AppState, Page};
 
-const MONO_FAMILY: Family = Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
 const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
 const CARET_SPRING: Spring = Spring::new(0.075, 0.0);
 const SCROLL_SPRING: Spring = Spring::new(0.16, 0.0);
@@ -531,7 +530,7 @@ fn typing_canvas(
     let first_visible = active_line.saturating_sub(2);
     let last_visible = (active_line + 2).min(cache.lines.len().saturating_sub(1));
 
-    let mono_style = TextStyle::new(fs, 400.0).family(MONO_FAMILY).lh(line_h);
+    let mono_style = TextStyle::new(fs, 400.0).lh(line_h);
 
     let mut target_caret_x = effective_margin;
     let mut target_caret_y = active_line as f32 * line_pitch;

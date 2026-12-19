@@ -1,7 +1,7 @@
 use rune::text_input;
 use rune::tok::TextStyle;
 use rune::{
-    Align, Anim, Color, Curve, Cursor, Drag, Easing, El, Family, Key, KeyEvent, Phase, ScrollSpec,
+    Align, Anim, Color, Curve, Cursor, Drag, Easing, El, Key, KeyEvent, Phase, ScrollSpec,
     Shadow, Side, Span, Transition, Tx, col, el, rich, row, rule, text,
 };
 
@@ -14,8 +14,6 @@ use crate::icons::{
 use crate::theme::{Theme, themes};
 use crate::AppState;
 
-const MONO_FAMILY: Family =
-    Family::Named("\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", monospace");
 const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
 const VOLUME_STOPS: [u32; 5] = [0, 25, 50, 75, 100];
 
@@ -121,13 +119,11 @@ fn ring_out(c: Color) -> Shadow {
 }
 
 fn mono(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(MONO_FAMILY)
+    TextStyle::new(size, weight)
 }
 
 fn mono_tnum(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight)
-        .family(MONO_FAMILY)
-        .features("'tnum' 1")
+    TextStyle::new(size, weight).features("'tnum' 1")
 }
 
 fn tactile(e: El) -> El {

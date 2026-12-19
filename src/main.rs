@@ -22,6 +22,9 @@ use stats::{StatsSnapshot, StatsStore};
 use theme::{Theme, find_theme, next_theme_id};
 use views::LayoutCache;
 
+const APP_FONT_FAMILY: &str =
+    "\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", ui-monospace, monospace";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Typing,
@@ -960,7 +963,7 @@ fn main() {
             ("settings", scene_settings),
         ],
         fonts: &[],
-        families: ("Inter", "ui-monospace"),
+        families: (APP_FONT_FAMILY, APP_FONT_FAMILY),
         setup: None,
         poll: Some(poll),
         on_key: Some(on_key),
