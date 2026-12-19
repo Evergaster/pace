@@ -3,7 +3,9 @@ name = "pace"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "Minimalistic, keyboard-centric typing experience ported to Rune."
+description = "Minimalistic, keyboard-centric typing experience built with Rust and Rune."
+repository = "https://github.com/fahadshahbaz/pace"
+readme = "README.md"
 
 [features]
 default = ["devtools"]

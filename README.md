@@ -83,21 +83,21 @@ Or download `pace-linux-x86_64.tar.gz` and `SHA256SUMS` directly from [GitHub Re
 
 - Rust **nightly** toolchain (pinned via `rust-toolchain.toml`)
 - A C compiler (`clang` or `$CC`) and `pkg-config`
-- SQLite3 and `alsa-lib` development headers (on Linux, for `cpal` audio)
+- Linux dev headers for audio (`alsa-lib`), Wayland, `libxkbcommon`, and Vulkan (SQLite is bundled)
 
 **Arch Linux / CachyOS:**
 ```sh
-sudo pacman -S rustup clang pkgconf sqlite alsa-lib
+sudo pacman -S rustup clang pkgconf alsa-lib wayland libxkbcommon vulkan-headers vulkan-icd-loader
 ```
 
 **Fedora:**
 ```sh
-sudo dnf install clang pkgconf-pkg-config sqlite-devel alsa-lib-devel
+sudo dnf install clang pkgconf-pkg-config alsa-lib-devel wayland-devel libxkbcommon-devel vulkan-loader-devel
 ```
 
 **Ubuntu / Debian:**
 ```sh
-sudo apt install clang pkg-config libsqlite3-dev libasound2-dev
+sudo apt install clang pkg-config libasound2-dev libwayland-dev libxkbcommon-dev libvulkan-dev
 ```
 
 > **Platform status:** Linux (Wayland/Vulkan) is the primary tested target today. Moving to Rust + Rune + `cpal` gives Pace a native cross-platform UI and audio foundation across Linux, macOS, and Windows.
