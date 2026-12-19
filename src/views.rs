@@ -11,8 +11,9 @@ use crate::config::{CaretStyle, TextAlign};
 use crate::engine::{Engine, EngineState, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
 use crate::heatmap::heatmap_view;
 use crate::icons::{
-    icon_alert_circle, icon_arrow_right, icon_chart, icon_clock, icon_globe, icon_numbers,
-    icon_punctuation, icon_rotate_cw, icon_settings, icon_type,
+    icon_alert_triangle, icon_chart, icon_chevron_right, icon_clock, icon_command, icon_crown,
+    icon_git_branch, icon_globe, icon_keyboard, icon_numbers, icon_palette, icon_punctuation,
+    icon_rotate_cw, icon_settings, icon_type,
 };
 use crate::stats::format_local_short;
 use crate::theme::Theme;
@@ -785,10 +786,18 @@ fn typing_canvas(
         .child(scrolled)
 }
 
+fn format_result_time(secs: i32) -> String {
+    if secs > 60 {
+        format!("{}:{:02}", secs / 60, secs % 60)
+    } else {
+        format!("{secs}s")
+    }
+}
+
 fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
-    let content_w = (win_w - 64.0).clamp(620.0, 980.0);
-    let hero_w = 158.0;
-    let col_gap = 28.0;
+    let content_w = (win_w - 64.0).clamp(620.0, 1020.0);
+    let hero_w = 152.0;
+    let col_gap = 24.0;
     let chart_w = (content_w - hero_w - col_gap).max(420.0);
 
     let net_wpm = s.engine.net_wpm().round() as i32;
@@ -805,38 +814,43 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         format_language_label(s.engine.language)
     };
     let mode_line = if s.engine.is_practice {
-        format!("practice / {lang_label}")
+        "practice".to_owned()
     } else if s.engine.mode == TestMode::Words {
-        format!("words {} / {lang_label}", s.engine.mode_limit)
+        format!("words {}", s.engine.mode_limit)
     } else {
-        format!("time {}s / {lang_label}", s.engine.mode_limit)
+        format!("time {}", s.engine.mode_limit)
     };
-    let mut mods = Vec::new();
-    if s.engine.punctuation_enabled {
-        mods.push("punctuation");
-    }
-    if s.engine.numbers_enabled {
-        mods.push("numbers");
-    }
 
     let mut type_box = col()
-        .w(hero_w)
-        .gap(3.0)
+        .gap(2.0)
+        .items_start()
         .child(
             text("test type")
-                .font(TextStyle::new(12.0, 500.0))
+                .font(TextStyle::new(12.5, 400.0))
                 .color(theme.text_subtle),
         )
         .child(
             text(mode_line)
-                .font(TextStyle::new(14.5, 600.0).lh(20.0))
-                .color(theme.text),
+                .font(TextStyle::new(15.0, 500.0).lh(20.0))
+                .color(theme.accent),
+        )
+        .child(
+            text(lang_label)
+                .font(TextStyle::new(15.0, 500.0).lh(20.0))
+                .color(theme.accent),
         );
-    if !mods.is_empty() {
+    if s.engine.punctuation_enabled {
         type_box = type_box.child(
-            text(mods.join(" · "))
-                .font(TextStyle::new(12.0, 400.0))
-                .color(theme.text_subtle),
+            text("punctuation")
+                .font(TextStyle::new(15.0, 500.0).lh(20.0))
+                .color(theme.accent),
+        );
+    }
+    if s.engine.numbers_enabled {
+        type_box = type_box.child(
+            text("numbers")
+                .font(TextStyle::new(15.0, 500.0).lh(20.0))
+                .color(theme.accent),
         );
     }
 
@@ -844,100 +858,168 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         "{}/{}/{}/{}",
         chars.correct, chars.incorrect, chars.extra, chars.missed
     );
-    let mut c_spans = Vec::with_capacity(7);
-    let mut pos = 0usize;
-    for (seg, col) in [
-        (chars.correct.to_string(), theme.text),
-        ("/".to_owned(), theme.text_muted),
-        (chars.incorrect.to_string(), theme.error),
-        ("/".to_owned(), theme.text_muted),
-        (chars.extra.to_string(), theme.overflow),
-        ("/".to_owned(), theme.text_muted),
-        (chars.missed.to_string(), theme.text_subtle),
-    ] {
-        let len = seg.len();
-        c_spans.push(Span::new(pos, pos + len).color(col));
-        pos += len;
-    }
+    let val_style = TextStyle::new(30.0, 600.0).lh(34.0).features("'tnum' 1");
 
+    // Monkeytype secondary stats row: no divider, all primary values in theme accent, left-aligned.
     let secondary_row = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(16.0)
+        .key("results-secondary")
+        .w_full()
+        .gap(24.0)
         .items_start()
-        .child(stat_col(
-            "raw",
-            text(raw_wpm.to_string())
-                .font(TextStyle::new(28.0, 700.0).features("'tnum' 1"))
-                .color(theme.text),
-            None,
-            theme,
-        ))
-        .child(stat_col(
-            "characters",
-            rich(chars_str, c_spans)
-                .font(TextStyle::new(22.0, 700.0).features("'tnum' 1")),
-            Some("ok / err / ext / miss"),
-            theme,
-        ))
-        .child(stat_col(
-            "consistency",
-            text(format!("{con}%"))
-                .font(TextStyle::new(28.0, 700.0).features("'tnum' 1"))
-                .color(theme.text),
-            None,
-            theme,
-        ))
-        .child(stat_col(
-            "time",
-            text(format!("{elapsed}s"))
-                .font(TextStyle::new(28.0, 700.0).features("'tnum' 1"))
-                .color(theme.text),
-            None,
-            theme,
-        ));
+        .justify_between()
+        .child(type_box)
+        .child(mt_stat_col("raw", &raw_wpm.to_string(), val_style, theme))
+        .child(mt_stat_col("characters", &chars_str, val_style, theme))
+        .child(mt_stat_col("consistency", &format!("{con}%"), val_style, theme))
+        .child(mt_stat_col("time", &format_result_time(elapsed), val_style, theme));
 
     let has_errors = !err_words.is_empty();
-    let practice_label = if has_errors {
-        format!("practice · {}", err_words.len())
+    let practice_tip = if has_errors {
+        "practice missed words  ·  p"
     } else {
-        "practice".to_owned()
+        "no missed words"
     };
-    let actions = row()
+    let actions = col()
+        .key("results-actions")
         .gap(6.0)
         .items_center()
         .child(
-            action_btn("btn-next", icon_arrow_right(14.0, theme.text_subtle), "next", false, theme)
-                .on_press(|s: &mut AppState, tx: &mut Tx| s.restart_test(tx)),
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(
+                    result_icon_btn(
+                        "btn-next",
+                        icon_chevron_right(19.0, theme.text_subtle),
+                        "next test  ·  esc",
+                        false,
+                        theme,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| s.restart_test(tx)),
+                )
+                .child(
+                    result_icon_btn(
+                        "btn-repeat",
+                        icon_rotate_cw(17.0, theme.text_subtle),
+                        "repeat test  ·  enter",
+                        false,
+                        theme,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| s.repeat_test(tx)),
+                )
+                .child(
+                    result_icon_btn(
+                        "btn-practice",
+                        icon_alert_triangle(17.0, theme.text_subtle),
+                        practice_tip,
+                        !has_errors,
+                        theme,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| {
+                        if !s.engine.error_words().is_empty() {
+                            s.practice_errors(tx);
+                        }
+                    }),
+                )
+                .child(
+                    result_icon_btn(
+                        "btn-stats",
+                        icon_chart(17.0, theme.text_subtle),
+                        "stats  ·  s",
+                        false,
+                        theme,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx)),
+                ),
         )
         .child(
-            action_btn("btn-repeat", icon_rotate_cw(14.0, theme.text_subtle), "repeat", false, theme)
-                .on_press(|s: &mut AppState, tx: &mut Tx| s.repeat_test(tx)),
-        )
-        .child(
-            action_btn(
-                "btn-practice",
-                icon_alert_circle(14.0, theme.text_subtle),
-                &practice_label,
-                !has_errors,
-                theme,
-            )
-            .on_press(|s: &mut AppState, tx: &mut Tx| s.practice_errors(tx)),
-        )
-        .child(
-            action_btn("btn-stats", icon_chart(14.0, theme.text_subtle), "stats", false, theme)
-                .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx)),
+            el().h(16.0).center().child(
+                text(s.result_action_hover.unwrap_or(""))
+                    .font(TextStyle::new(11.5, 400.0))
+                    .color(theme.text_subtle.alpha(0.78))
+                    .nowrap(),
+            ),
         );
 
+    let footer_col = theme.text_subtle;
+    let theme_label = theme.name.to_lowercase();
+    let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
     let footer = row()
-        .gap(20.0)
+        .key("results-footer")
+        .w_full()
+        .px(32.0)
         .items_center()
-        .opacity(0.65)
-        .child(key_hint("esc", "next test", theme))
-        .child(key_hint("enter", "repeat", theme))
-        .child(key_hint("p", "practice", theme))
-        .child(key_hint("s", "stats", theme))
-        .child(key_hint("tab", "command palette", theme));
+        .justify_between()
+        .child(
+            row()
+                .gap(12.0)
+                .items_center()
+                .child(
+                    footer_link(
+                        "footer-palette",
+                        icon_command(13.0, footer_col),
+                        "palette",
+                        footer_col,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| s.open_palette(tx)),
+                )
+                .child(
+                    footer_link(
+                        "footer-stats",
+                        icon_chart(13.0, footer_col),
+                        "stats",
+                        footer_col,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx)),
+                )
+                .child(
+                    footer_link(
+                        "footer-settings",
+                        icon_settings(13.0, footer_col),
+                        "settings",
+                        footer_col,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| s.show_settings(tx)),
+                )
+                .child(
+                    footer_link(
+                        "footer-shortcuts",
+                        icon_keyboard(13.0, footer_col),
+                        "shortcuts",
+                        footer_col,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| {
+                        s.show_settings(tx);
+                        s.set_settings_category("shortcuts", tx);
+                    }),
+                ),
+        )
+        .child(
+            row()
+                .gap(12.0)
+                .items_center()
+                .child(
+                    footer_link(
+                        "footer-theme",
+                        icon_palette(13.0, footer_col),
+                        &theme_label,
+                        footer_col,
+                    )
+                    .on_press(|s: &mut AppState, _tx: &mut Tx| s.next_theme()),
+                )
+                .child(
+                    footer_link(
+                        "footer-version",
+                        icon_git_branch(13.0, footer_col),
+                        &version_label,
+                        footer_col,
+                    )
+                    .on_press(|s: &mut AppState, tx: &mut Tx| {
+                        s.show_settings(tx);
+                        s.set_settings_category("about", tx);
+                    }),
+                ),
+        );
 
     let pb_ref = if s.engine.is_practice {
         0.0
@@ -947,21 +1029,16 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     let mut wpm_header = row().gap(8.0).items_center().child(
         text("wpm")
-            .font(TextStyle::new(15.0, 500.0))
+            .font(TextStyle::new(17.0, 500.0))
             .color(theme.text_subtle),
     );
     if s.last_result_is_pb {
         wpm_header = wpm_header.child(
-            el().px(6.0)
-                .py(2.0)
+            el().size(22.0, 22.0)
                 .radius(4.0)
                 .fill(theme.accent)
-                .child(
-                    text("★ pb")
-                        .font(TextStyle::new(10.0, 700.0))
-                        .color(theme.accent_fg)
-                        .nowrap(),
-                ),
+                .center()
+                .child(icon_crown(12.0, theme.accent_fg)),
         );
     }
 
@@ -976,7 +1053,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .child(
             col()
                 .w(content_w)
-                .gap(28.0)
+                .gap(24.0)
                 .items_center()
                 .child(
                     row()
@@ -987,7 +1064,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             col()
                                 .key("results-hero")
                                 .w(hero_w)
-                                .gap(16.0)
+                                .gap(12.0)
+                                .items_start()
                                 .child(
                                     col()
                                         .gap(2.0)
@@ -995,7 +1073,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                         .child(
                                             text(net_wpm.to_string())
                                                 .font(
-                                                    TextStyle::new(64.0, 800.0)
+                                                    TextStyle::new(64.0, 700.0)
                                                         .lh(66.0)
                                                         .features("'tnum' 1"),
                                                 )
@@ -1007,14 +1085,14 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                         .gap(2.0)
                                         .child(
                                             text("acc")
-                                                .font(TextStyle::new(15.0, 500.0))
+                                                .font(TextStyle::new(17.0, 500.0))
                                                 .color(theme.text_subtle),
                                         )
                                         .child(
                                             text(format!("{acc}%"))
                                                 .font(
-                                                    TextStyle::new(52.0, 800.0)
-                                                        .lh(56.0)
+                                                    TextStyle::new(64.0, 700.0)
+                                                        .lh(66.0)
                                                         .features("'tnum' 1"),
                                                 )
                                                 .color(theme.accent),
@@ -1032,18 +1110,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .key("results-chart"),
                         ),
                 )
-                .child(
-                    row()
-                        .key("results-secondary")
-                        .w_full()
-                        .pt(20.0)
-                        .gap(col_gap)
-                        .items_start()
-                        .border_sides([1.0, 0.0, 0.0, 0.0], Color::WHITE.alpha(0.06))
-                        .child(type_box)
-                        .child(secondary_row),
-                )
-                .child(actions.key("results-actions")),
+                .child(secondary_row)
+                .child(actions),
         )
         .child(spacer())
         .child(footer)
@@ -1684,50 +1752,71 @@ fn hist_cell(val: &str, width: f32, color: Color, weight: f32, align_end: bool) 
     )
 }
 
-fn stat_col(label: &str, val_el: El, sub: Option<&str>, theme: &Theme) -> El {
-    let mut c = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .items_center()
-        .gap(3.0)
+fn mt_stat_col(label: &str, value: &str, style: TextStyle, theme: &Theme) -> El {
+    col()
+        .gap(2.0)
+        .items_start()
         .child(
             text(label.to_owned())
-                .font(TextStyle::new(11.5, 500.0))
+                .font(TextStyle::new(12.5, 400.0))
                 .color(theme.text_subtle),
         )
-        .child(val_el);
-    if let Some(sub_text) = sub {
-        c = c.child(
-            text(sub_text.to_owned())
-                .font(TextStyle::new(10.0, 400.0))
-                .color(theme.text_subtle.alpha(0.7)),
-        );
-    }
-    c
+        .child(text(value.to_owned()).font(style).color(theme.accent))
 }
 
-fn action_btn(key: &'static str, icon: El, label: &str, disabled: bool, theme: &Theme) -> El {
-    let mut btn = row()
+fn result_icon_btn(
+    key: &'static str,
+    icon: El,
+    hint: &'static str,
+    disabled: bool,
+    theme: &Theme,
+) -> El {
+    let mut btn = el()
         .key(key)
-        .h(36.0)
-        .px(14.0)
-        .gap(7.0)
+        .w(56.0)
+        .h(40.0)
         .radius(6.0)
-        .items_center()
-        .justify_center()
-        .opacity(if disabled { 0.32 } else { 1.0 })
-        .cursor(if disabled { Cursor::Default } else { Cursor::Pointer })
-        .child(icon)
-        .child(
-            text(label.to_owned())
-                .font(TextStyle::new(12.5, 500.0).features("'tnum' 1"))
-                .color(theme.text_subtle)
-                .nowrap(),
-        );
-    if !disabled {
-        btn = tactile(btn).hover(Color::WHITE.alpha(0.06));
+        .center()
+        .cursor(if disabled { Cursor::Default } else { Cursor::Pointer });
+    if disabled {
+        btn = btn.opacity(0.28).child(icon);
+    } else {
+        btn = tactile(btn)
+            .hover_group_pointer()
+            .hover(theme.surface.alpha(0.32))
+            .child(icon.group_opacity(0.65, 1.0));
     }
-    btn
+    btn.on_hover_change(move |s: &mut AppState, hovering, _tx| {
+        if hovering {
+            s.result_action_hover = Some(hint);
+        } else if s.result_action_hover == Some(hint) {
+            s.result_action_hover = None;
+        }
+    })
+}
+
+fn footer_link(key: &'static str, icon: El, label: &str, color: Color) -> El {
+    row()
+        .key(key)
+        .px(6.0)
+        .py(4.0)
+        .radius(4.0)
+        .items_center()
+        .cursor(Cursor::Pointer)
+        .hover_group_pointer()
+        .child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .group_opacity(0.68, 1.0)
+                .child(icon)
+                .child(
+                    text(label.to_owned())
+                        .font(TextStyle::new(12.0, 500.0))
+                        .color(color)
+                        .nowrap(),
+                ),
+        )
 }
 
 fn key_hint(key: &str, desc: &str, theme: &Theme) -> El {

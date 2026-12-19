@@ -63,6 +63,7 @@ pub struct AppState {
 
     pub last_result_is_pb: bool,
     pub last_result_pb_ref: f64,
+    pub result_action_hover: Option<&'static str>,
     pub chart_hover: Option<usize>,
     pub heatmap_hover: Option<usize>,
 
@@ -117,6 +118,7 @@ impl AppState {
             toast_clear_at: None,
             last_result_is_pb: false,
             last_result_pb_ref: 0.0,
+            result_action_hover: None,
             chart_hover: None,
             heatmap_hover: None,
             history_filter: "all",
@@ -233,6 +235,7 @@ impl AppState {
             );
             self.last_result_is_pb = self.stats.record_result(&self.engine);
         }
+        self.result_action_hover = None;
         self.chart_hover = None;
         self.page = Page::Results;
     }
