@@ -1875,7 +1875,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             .fill(sp.layer2)
                             .box_shadow(ring_in(sp.border_muted))
                             .child(
-                                text("v0.1.0")
+                                text(concat!("v", env!("CARGO_PKG_VERSION")))
                                     .font(mono_tnum(&sp, 11.0, 500.0).lh(14.0))
                                     .color(sp.muted),
                             ),
@@ -1919,6 +1919,116 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             text("config.ini")
                                 .font(mono(&sp, 11.5, 500.0))
                                 .color(sp.muted),
+                            &sp,
+                        ),
+                    ],
+                ));
+
+                let (update_desc, update_btn_label, update_url) = match &s.update_status {
+                    crate::updater::UpdateStatus::Idle => (
+                        "Check GitHub Releases for newer versions".to_owned(),
+                        "Check now",
+                        None,
+                    ),
+                    crate::updater::UpdateStatus::Checking => {
+                        ("Checking GitHub Releases...".to_owned(), "Checking", None)
+                    }
+                    crate::updater::UpdateStatus::UpToDate => (
+                        format!("You are up to date (v{})", env!("CARGO_PKG_VERSION")),
+                        "Check again",
+                        None,
+                    ),
+                    crate::updater::UpdateStatus::Available(info) => (
+                        format!("v{} is available — run `pace update`", info.version),
+                        "Release notes",
+                        Some(info.html_url.clone()),
+                    ),
+                    crate::updater::UpdateStatus::Unavailable(err) => {
+                        (format!("Could not check ({err})"), "Retry", None)
+                    }
+                };
+
+                let check_btn = tactile(
+                    el().key("about-check-updates")
+                        .px(10.0)
+                        .h(28.0)
+                        .radius(6.0)
+                        .center()
+                        .cursor(Cursor::Pointer)
+                        .fill(sp.layer2)
+                        .box_shadow(ring_in(sp.border_base))
+                        .hover_fill(sp.hover)
+                        .transition(Transition::none())
+                        .child(
+                            text(update_btn_label)
+                                .font(mono(&sp, 11.5, 500.0))
+                                .color(sp.ink)
+                                .nowrap(),
+                        )
+                        .on_press(move |s: &mut AppState, _tx: &mut Tx| {
+                            if let Some(url) = &update_url {
+                                crate::updater::open_url(url);
+                            } else {
+                                s.check_updates_now();
+                            }
+                        }),
+                );
+
+                let whats_new_btn = tactile(
+                    el().key("about-whats-new")
+                        .px(10.0)
+                        .h(28.0)
+                        .radius(6.0)
+                        .center()
+                        .cursor(Cursor::Pointer)
+                        .fill(sp.layer2)
+                        .box_shadow(ring_in(sp.border_base))
+                        .hover_fill(sp.hover)
+                        .transition(Transition::none())
+                        .child(
+                            text("What's new")
+                                .font(mono(&sp, 11.5, 500.0))
+                                .color(sp.ink)
+                                .nowrap(),
+                        )
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.open_changelog(tx)),
+                );
+
+                groups.push(section_group(
+                    "grp-updates",
+                    "Updates",
+                    &sp,
+                    vec![
+                        setting_row(
+                            "row-check-updates",
+                            "Check for updates",
+                            &update_desc,
+                            check_btn,
+                            &sp,
+                        ),
+                        setting_row(
+                            "row-auto-updates",
+                            "Check automatically",
+                            "Look for new releases in the background at startup",
+                            round_toggle("tg-auto-updates", s.config.check_updates, &sp, |s, _| {
+                                s.set_check_updates(!s.config.check_updates);
+                            }),
+                            &sp,
+                        ),
+                        setting_row(
+                            "row-show-changelog",
+                            "Show changelog after updates",
+                            "Display What's new once on launch after upgrading",
+                            round_toggle("tg-show-changelog", s.config.show_changelog, &sp, |s, _| {
+                                s.set_show_changelog(!s.config.show_changelog);
+                            }),
+                            &sp,
+                        ),
+                        setting_row(
+                            "row-whats-new",
+                            "Release notes",
+                            "Review changes included in this version",
+                            whats_new_btn,
                             &sp,
                         ),
                     ],

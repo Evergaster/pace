@@ -1,3 +1,4 @@
+mod changelog;
 mod chart;
 mod config;
 mod engine;
@@ -10,6 +11,7 @@ mod settings;
 mod sound;
 mod stats;
 mod theme;
+mod updater;
 mod views;
 
 use std::time::Duration;
@@ -76,11 +78,33 @@ pub struct AppState {
     pub history_filter: &'static str,
     pub history_limit: usize,
     pub stats_snapshot: StatsSnapshot,
+
+    pub changelog_open: bool,
+    pub update_status: updater::UpdateStatus,
+    pub update_dismissed: bool,
+    pub update_cmd_copied_at: Option<f64>,
+    pub update_slot: updater::UpdateSlot,
+    pub waker: Option<rune::Waker>,
 }
 
 impl AppState {
     pub fn new() -> Self {
-        let config = Config::load_default();
+        let mut config = Config::load_default();
+        let headless = is_headless_invocation();
+        let mut changelog_open = false;
+        if !headless {
+            let current = updater::CURRENT_VERSION;
+            if config.last_seen_version.is_empty() {
+                config.last_seen_version = current.to_owned();
+                config.save();
+            } else if config.last_seen_version != current {
+                config.last_seen_version = current.to_owned();
+                config.save();
+                if config.show_changelog {
+                    changelog_open = true;
+                }
+            }
+        }
         let stats = StatsStore::open_default();
         let sound = SoundManager::new(config.sound_click.clone(), config.sound_volume);
         let mut engine = Engine::new(&config.language);
@@ -136,6 +160,12 @@ impl AppState {
             history_filter: "all",
             history_limit: 25,
             stats_snapshot: StatsSnapshot::default(),
+            changelog_open,
+            update_status: updater::UpdateStatus::Idle,
+            update_dismissed: false,
+            update_cmd_copied_at: None,
+            update_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            waker: None,
         };
         state.refresh_layout();
         state
@@ -159,6 +189,48 @@ impl AppState {
             self.config.text_align,
             self.char_width_ratio,
         );
+    }
+
+    pub fn set_show_changelog(&mut self, show: bool) {
+        self.config.show_changelog = show;
+        self.config.save();
+    }
+
+    pub fn open_changelog(&mut self, tx: &mut Tx) {
+        tx.instant();
+        self.changelog_open = true;
+    }
+
+    pub fn close_changelog(&mut self, tx: &mut Tx) {
+        tx.instant();
+        self.changelog_open = false;
+        self.sync_timers(tx.clock(), tx);
+    }
+
+    pub fn set_check_updates(&mut self, check: bool) {
+        self.config.check_updates = check;
+        self.config.save();
+    }
+
+    pub fn check_updates_now(&mut self) {
+        if self.update_status == updater::UpdateStatus::Checking {
+            return;
+        }
+        self.update_status = updater::UpdateStatus::Checking;
+        self.update_dismissed = false;
+        updater::spawn_update_check(std::sync::Arc::clone(&self.update_slot), self.waker.clone());
+    }
+
+    pub fn dismiss_update_popup(&mut self, tx: &mut Tx) {
+        tx.instant();
+        self.update_dismissed = true;
+    }
+
+    pub fn copy_update_command(&mut self, tx: &mut Tx) {
+        if updater::copy_to_clipboard("pace update") {
+            self.update_cmd_copied_at = Some(tx.clock() + 1.8);
+            tx.wake_after(Duration::from_millis(1850));
+        }
     }
 
     pub fn sync_timers(&mut self, now: f64, tx: &mut Tx) {
@@ -685,8 +757,33 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     views::app_view(s, cx.window_size(), system_scale, insets, maximized)
 }
 
+fn is_headless_invocation() -> bool {
+    std::env::args().any(|a| a == "--scene" || a == "--snap")
+}
+
+fn setup(s: &mut AppState, waker: rune::Waker) {
+    s.waker = Some(waker);
+    if s.config.check_updates && !is_headless_invocation() {
+        s.check_updates_now();
+    }
+}
+
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
+
+    if let Ok(mut slot) = s.update_slot.try_lock()
+        && let Some(status) = slot.take()
+    {
+        s.update_status = status;
+        changed = true;
+    }
+
+    if let Some(due) = s.update_cmd_copied_at
+        && now >= due
+    {
+        s.update_cmd_copied_at = None;
+        changed = true;
+    }
 
     if let Some(due) = s.clear_reset_at
         && now >= due
@@ -779,6 +876,14 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         return false;
+    }
+
+    if s.changelog_open {
+        if ev.key == Key::Escape || ev.key == Key::Enter {
+            s.close_changelog(tx);
+            return true;
+        }
+        return true;
     }
 
     if ev.is_command(',') && !s.palette_open {
@@ -984,7 +1089,43 @@ fn scene_settings(s: &mut AppState) {
     s.page = Page::Settings;
 }
 
+fn scene_settings_about(s: &mut AppState) {
+    s.settings_category = "about";
+    s.page = Page::Settings;
+}
+
+fn scene_changelog(s: &mut AppState) {
+    s.changelog_open = true;
+}
+
+fn scene_update_popup(s: &mut AppState) {
+    s.update_status = updater::UpdateStatus::Available(updater::ReleaseInfo {
+        version: "0.2.0".to_owned(),
+        tag: "v0.2.0".to_owned(),
+        html_url: "https://github.com/fahadshahbaz/pace/releases/tag/v0.2.0".to_owned(),
+    });
+    s.update_dismissed = false;
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(first) = args.first() {
+        match first.as_str() {
+            "--version" | "-V" => {
+                println!("pace {}", updater::CURRENT_VERSION);
+                return;
+            }
+            "update" => {
+                if let Err(err) = updater::run_cli_update() {
+                    eprintln!("error: {err}");
+                    std::process::exit(1);
+                }
+                return;
+            }
+            _ => {}
+        }
+    }
+
     let cfg = Config::load_default();
     let w = (cfg.window_width as f32).clamp(640.0, 2560.0);
     let h = (cfg.window_height as f32).clamp(480.0, 1440.0);
@@ -1001,10 +1142,13 @@ fn main() {
             ("stats", scene_stats),
             ("palette", scene_palette),
             ("settings", scene_settings),
+            ("settings-about", scene_settings_about),
+            ("changelog", scene_changelog),
+            ("update-popup", scene_update_popup),
         ],
         fonts: &[],
         families: (fonts::DEFAULT_FONT_STACK, fonts::DEFAULT_FONT_STACK),
-        setup: None,
+        setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
     };

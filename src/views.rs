@@ -1,7 +1,7 @@
 use rune::tok::{Family, TextStyle};
 use rune::{
     Anim, ChromeInsets, Color, Curve, Cursor, Easing, El, Icon, MotionBlur, MotionIntent,
-    ScrollSpec, Span, Spring, Transition, Tx, col, el, icon, rich, row, spacer, text,
+    ScrollSpec, Shadow, Span, Spring, Transition, Tx, col, el, icon, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -332,11 +332,329 @@ pub fn app_view(
         .child(body)
         .child(window_controls_bar(t, show_controls, maximized));
 
+    if s.changelog_open {
+        root = root.child(changelog_modal(s, t));
+    }
+
+    let typing_active = s.page == Page::Typing && s.engine.state == EngineState::Running;
+    if !s.palette_open
+        && !s.changelog_open
+        && !typing_active
+        && !s.update_dismissed
+        && let crate::updater::UpdateStatus::Available(info) = &s.update_status
+    {
+        root = root.child(update_toast(s, info, t));
+    }
+
     if s.palette_open {
         root = root.child(crate::palette::palette_view(s));
     }
 
     root
+}
+
+fn modal_ring(color: Color) -> Shadow {
+    Shadow {
+        spread: 1.0,
+        color,
+        inset: true,
+        ..Shadow::default()
+    }
+}
+
+fn changelog_modal(s: &AppState, theme: &Theme) -> El {
+    let font = s.active_family;
+    let entry = crate::changelog::current_entry();
+    let show_after = s.config.show_changelog;
+    let track_bg = if show_after {
+        theme.accent
+    } else {
+        theme.card_hover_bg
+    };
+    let thumb_bg = if show_after {
+        theme.accent_fg
+    } else {
+        theme.text_muted
+    };
+    let thumb_x = if show_after { 17.0 } else { 3.0 };
+
+    let mut list = col().w_full().gap(10.0);
+    for item in entry.items {
+        list = list.child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .items_start()
+                .child(
+                    el().w(5.0)
+                        .h(5.0)
+                        .radius(2.5)
+                        .mt(6.0)
+                        .fill(theme.accent),
+                )
+                .child(
+                    text(item)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap()
+                        .font(fonts::style(font, 12.0, 400.0).lh(18.0))
+                        .color(theme.text),
+                ),
+        );
+    }
+
+    let card = col()
+        .key("changelog-card")
+        .w(500.0)
+        .max_w(500.0)
+        .px(22.0)
+        .py(20.0)
+        .gap(18.0)
+        .radius(12.0)
+        .fill(theme.card_bg)
+        .box_shadow(modal_ring(theme.border))
+        .box_shadow(Shadow {
+            y: 14.0,
+            blur: 36.0,
+            color: Color::BLACK.alpha(0.45),
+            ..Shadow::default()
+        })
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(
+                    row()
+                        .gap(10.0)
+                        .items_center()
+                        .child(
+                            text("What's new")
+                                .font(fonts::style(font, 15.0, 600.0).lh(20.0))
+                                .color(theme.text),
+                        )
+                        .child(
+                            el().px(7.0)
+                                .py(2.0)
+                                .radius(5.0)
+                                .fill(theme.accent.alpha(0.16))
+                                .box_shadow(modal_ring(theme.accent.alpha(0.35)))
+                                .child(
+                                    text(format!("v{}", entry.version))
+                                        .font(fonts::style(font, 11.0, 600.0).lh(14.0))
+                                        .color(theme.accent),
+                                ),
+                        ),
+                )
+                .child(
+                    tactile(
+                        el().key("changelog-close")
+                            .size(26.0, 26.0)
+                            .radius(13.0)
+                            .center()
+                            .cursor(Cursor::Pointer)
+                            .fill(Color::TRANSPARENT)
+                            .hover_fill(theme.card_hover_bg)
+                            .hover_group_pointer()
+                            .transition(Transition::none())
+                            .child(
+                                icon(&icons::WINDOW_CLOSE, 13.0)
+                                    .color(theme.text_muted)
+                                    .group_color(theme.text),
+                            )
+                            .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx)),
+                    ),
+                ),
+        )
+        .child(list)
+        .child(
+            row()
+                .w_full()
+                .pt(12.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], theme.border.alpha(0.6))
+                .items_center()
+                .justify_between()
+                .child(
+                    row()
+                        .key("changelog-toggle-row")
+                        .gap(8.0)
+                        .items_center()
+                        .cursor(Cursor::Pointer)
+                        .child(
+                            el().w(34.0)
+                                .h(20.0)
+                                .radius(10.0)
+                                .fill(track_bg)
+                                .box_shadow(modal_ring(if show_after {
+                                    theme.accent
+                                } else {
+                                    theme.border
+                                }))
+                                .child(
+                                    el().key("changelog-toggle-knob")
+                                        .size(14.0, 14.0)
+                                        .radius(7.0)
+                                        .fill(thumb_bg)
+                                        .absolute(thumb_x, 3.0)
+                                        .frame_motion(Curve::tween(0.14, EASE_OUT)),
+                                ),
+                        )
+                        .child(
+                            text("Show after updates")
+                                .font(fonts::style(font, 11.5, 500.0))
+                                .color(theme.text_muted),
+                        )
+                        .on_press(|s: &mut AppState, _tx: &mut Tx| {
+                            s.set_show_changelog(!s.config.show_changelog);
+                        }),
+                )
+                .child(
+                    tactile(
+                        el().key("changelog-ok")
+                            .px(14.0)
+                            .h(30.0)
+                            .radius(6.0)
+                            .center()
+                            .cursor(Cursor::Pointer)
+                            .fill(theme.accent)
+                            .hover_fill(theme.accent.alpha(0.88))
+                            .transition(Transition::none())
+                            .child(
+                                text("Got it")
+                                    .font(fonts::style(font, 12.0, 600.0))
+                                    .color(theme.accent_fg)
+                                    .nowrap(),
+                            )
+                            .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx)),
+                    ),
+                ),
+        )
+        .on_press(|_: &mut AppState, _tx: &mut Tx| {});
+
+    el().key("changelog-backdrop")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .center()
+        .fill(Color::BLACK.alpha(0.50))
+        .transition(Transition::none())
+        .child(card)
+        .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx))
+}
+
+fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme) -> El {
+    let font = s.active_family;
+    let copied = s.update_cmd_copied_at.is_some();
+    let release_url = info.html_url.clone();
+
+    col()
+        .key("update-toast")
+        .pin(None, None, Some(20.0), Some(56.0))
+        .w(272.0)
+        .px(12.0)
+        .py(12.0)
+        .gap(10.0)
+        .radius(10.0)
+        .fill(theme.card_bg)
+        .box_shadow(modal_ring(theme.border))
+        .box_shadow(Shadow {
+            y: 8.0,
+            blur: 24.0,
+            color: Color::BLACK.alpha(0.35),
+            ..Shadow::default()
+        })
+        .transition(Transition::none())
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(
+                    row()
+                        .gap(8.0)
+                        .items_center()
+                        .child(
+                            el().w(7.0)
+                                .h(7.0)
+                                .radius(3.5)
+                                .fill(theme.accent),
+                        )
+                        .child(
+                            text(format!("v{} available", info.version))
+                                .font(fonts::style(font, 12.0, 600.0).lh(16.0))
+                                .color(theme.text),
+                        ),
+                )
+                .child(
+                    tactile(
+                        el().key("update-toast-close")
+                            .size(22.0, 22.0)
+                            .radius(11.0)
+                            .center()
+                            .cursor(Cursor::Pointer)
+                            .fill(Color::TRANSPARENT)
+                            .hover_fill(theme.card_hover_bg)
+                            .hover_group_pointer()
+                            .transition(Transition::none())
+                            .child(
+                                icon(&icons::WINDOW_CLOSE, 12.0)
+                                    .color(theme.text_muted)
+                                    .group_color(theme.text),
+                            )
+                            .on_press(|s: &mut AppState, tx: &mut Tx| s.dismiss_update_popup(tx)),
+                    ),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .items_center()
+                .justify_between()
+                .child(
+                    tactile(
+                        el().key("update-toast-copy")
+                            .px(9.0)
+                            .h(26.0)
+                            .radius(5.0)
+                            .center()
+                            .cursor(Cursor::Pointer)
+                            .fill(theme.card_hover_bg)
+                            .box_shadow(modal_ring(theme.border.alpha(0.8)))
+                            .hover_fill(theme.border.alpha(0.45))
+                            .transition(Transition::none())
+                            .child(
+                                text(if copied { "copied" } else { "pace update" })
+                                    .font(fonts::style(font, 11.0, 500.0))
+                                    .color(if copied { theme.accent } else { theme.text })
+                                    .nowrap(),
+                            )
+                            .on_press(|s: &mut AppState, tx: &mut Tx| s.copy_update_command(tx)),
+                    ),
+                )
+                .child(
+                    tactile(
+                        el().key("update-toast-notes")
+                            .px(8.0)
+                            .h(26.0)
+                            .radius(5.0)
+                            .center()
+                            .cursor(Cursor::Pointer)
+                            .fill(Color::TRANSPARENT)
+                            .hover_fill(theme.card_hover_bg)
+                            .hover_group_pointer()
+                            .transition(Transition::none())
+                            .child(
+                                text("notes")
+                                    .font(fonts::style(font, 11.0, 500.0))
+                                    .color(theme.text_muted)
+                                    .group_color(theme.text)
+                                    .nowrap(),
+                            )
+                            .on_press(move |_: &mut AppState, _tx: &mut Tx| {
+                                crate::updater::open_url(&release_url);
+                            }),
+                    ),
+                ),
+        )
 }
 
 fn mode_button(
