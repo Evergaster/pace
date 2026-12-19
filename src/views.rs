@@ -794,7 +794,7 @@ fn format_result_time(secs: i32) -> String {
 }
 
 fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
-    let content_w = (win_w - 64.0).clamp(620.0, 1020.0);
+    let content_w = (win_w - 96.0).clamp(620.0, 1020.0);
     let hero_w = 152.0;
     let col_gap = 24.0;
     let chart_w = (content_w - hero_w - col_gap).max(420.0);
@@ -945,8 +945,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
     let footer = row()
         .key("results-footer")
-        .w_full()
-        .px(32.0)
+        .w(content_w)
         .items_center()
         .justify_between()
         .child(
