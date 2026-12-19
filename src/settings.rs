@@ -2,7 +2,8 @@ use rune::text_input;
 use rune::tok::{Family, TextStyle};
 use rune::{
     Align, Anim, Color, Curve, Cursor, Drag, Easing, El, Icon, Key, KeyEvent, Phase, ScrollSpec,
-    Shadow, Side, Span, Transition, Tx, col, el, icon, rich, row, rule, text,
+    Shadow, Side, Span, Spring, SpringPair, Transition, Tx, Vec2, col, el, icon, rich, row, rule,
+    text,
 };
 
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, PRESET_UI_SCALES, TestWidth, TextAlign};
@@ -128,7 +129,7 @@ fn mono_tnum(sp: &SettingsPal, size: f32, weight: f32) -> TextStyle {
 
 fn tactile(e: El) -> El {
     e.press_scale(0.97).press_motion(
-        Curve::tween(0.08, EASE_OUT),
+        Curve::tween(0.10, EASE_OUT),
         Curve::tween(0.14, EASE_OUT),
     )
 }
@@ -195,7 +196,7 @@ fn round_toggle(
                 .radius(7.5)
                 .fill(thumb_bg)
                 .absolute(thumb_x, 3.0)
-                .frame_motion(Curve::tween(0.12, EASE_OUT)),
+                .frame_motion(Curve::tween(0.14, EASE_OUT)),
         )
         .on_press(on_press)
 }
@@ -223,22 +224,24 @@ fn dropdown_trigger(
             icon(&icons::CHEVRON_DOWN, 13.0).color(if open { sp.ink } else { sp.muted }),
         );
 
-    row()
-        .key(key)
-        .h(28.0)
-        .px(10.0)
-        .radius(6.0)
-        .items_center()
-        .fill(if open { sp.layer3 } else { sp.layer2 })
-        .box_shadow(ring_in(if open {
-            sp.border_strong
-        } else {
-            sp.border_base
-        }))
-        .hover(sp.layer3)
-        .cursor(Cursor::Pointer)
-        .child(inner)
-        .on_press(move |s: &mut AppState, _tx: &mut Tx| s.toggle_settings_dropdown(dd_id))
+    tactile(
+        row()
+            .key(key)
+            .h(28.0)
+            .px(10.0)
+            .radius(6.0)
+            .items_center()
+            .fill(if open { sp.layer3 } else { sp.layer2 })
+            .box_shadow(ring_in(if open {
+                sp.border_strong
+            } else {
+                sp.border_base
+            }))
+            .hover(sp.layer3)
+            .cursor(Cursor::Pointer)
+            .child(inner),
+    )
+    .on_press(move |s: &mut AppState, _tx: &mut Tx| s.toggle_settings_dropdown(dd_id))
 }
 
 /// Visual radio preview card:
@@ -670,6 +673,7 @@ fn dropdown_option(
         .justify_between()
         .fill(Color::TRANSPARENT)
         .hover(sp.layer3)
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
         .cursor(Cursor::Pointer)
         .child(left);
     if selected {
@@ -1031,8 +1035,13 @@ fn build_dropdown_menu(
             ..Shadow::default()
         })
         .box_shadow(ring_out(sp.menu_ring))
-        .transition(Transition::none())
-        .instant_changes()
+        .origin(1.0, 0.0)
+        .transition(
+            Transition::scale_anchor(0.96, Vec2::new(1.0, 0.0)).springs(SpringPair::new(
+                Spring::new(0.16, 0.0),
+                Spring::new(0.10, 0.0),
+            )),
+        )
         .on_press(|_: &mut AppState| {})
         .child(list.scroll(ScrollSpec::default()).shrink().min_h(0.0));
 

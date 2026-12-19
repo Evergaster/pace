@@ -502,6 +502,7 @@ impl AppState {
         self.palette_query.clear();
         self.palette_selected = 0;
         tx.focus("palette-query", false);
+        tx.instant();
     }
 
     pub fn close_palette(&mut self, tx: &mut Tx) {
@@ -516,6 +517,7 @@ impl AppState {
             self.next_blink_at = Some(tx.clock() + 0.53);
         }
         tx.blur();
+        tx.instant();
         self.sync_timers(tx.clock(), tx);
     }
 

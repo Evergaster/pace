@@ -21,8 +21,8 @@ const CARET_SPRING: Spring = Spring::new(0.115, 0.0);
 const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
 
 fn tactile(e: El) -> El {
-    e.press_scale(0.96).press_motion(
-        Curve::tween(0.08, EASE_OUT),
+    e.press_scale(0.97).press_motion(
+        Curve::tween(0.10, EASE_OUT),
         Curve::tween(0.14, EASE_OUT),
     )
 }
@@ -286,6 +286,7 @@ fn mode_button(
     let mut lbl = text(label.to_owned()).font(style).color(fg).nowrap();
     if interactive {
         lbl = lbl.group_color(hover_fg);
+        return tactile(b.child(lbl));
     }
     b.child(lbl)
 }
@@ -401,7 +402,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         .gap(12.0)
         .items_center()
         .opacity(if interactive { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.18, EASE_OUT))
+        .opacity_motion(Curve::tween(0.16, EASE_OUT))
         .child(mods_group)
         .child(mode_group)
         .child(limits_group)
@@ -1518,41 +1519,43 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         let active = s.history_filter == mode;
         let m = mode;
         filter_pills = filter_pills.child(
-            row()
-                .key(format!("hist-filter-{mode}"))
-                .h(26.0)
-                .px(10.0)
-                .radius(5.0)
-                .items_center()
-                .fill(if active {
-                    theme.accent
-                } else {
-                    theme.surface.alpha(0.7)
-                })
-                .border(
-                    1.0,
-                    if active {
+            tactile(
+                row()
+                    .key(format!("hist-filter-{mode}"))
+                    .h(26.0)
+                    .px(10.0)
+                    .radius(5.0)
+                    .items_center()
+                    .fill(if active {
                         theme.accent
                     } else {
-                        theme.border
-                    },
-                )
-                .hover(if active {
-                    theme.accent
-                } else {
-                    theme.sub_surface
-                })
-                .cursor(Cursor::Pointer)
-                .child(
-                    text(mode)
-                        .font(fonts::style(font, 11.5, if active { 700.0 } else { 500.0 }))
-                        .color(if active {
-                            theme.accent_fg
+                        theme.surface.alpha(0.7)
+                    })
+                    .border(
+                        1.0,
+                        if active {
+                            theme.accent
                         } else {
-                            theme.text_subtle
-                        }),
-                )
-                .on_press(move |s: &mut AppState, _tx: &mut Tx| s.set_history_filter(m)),
+                            theme.border
+                        },
+                    )
+                    .hover(if active {
+                        theme.accent
+                    } else {
+                        theme.sub_surface
+                    })
+                    .cursor(Cursor::Pointer)
+                    .child(
+                        text(mode)
+                            .font(fonts::style(font, 11.5, if active { 700.0 } else { 500.0 }))
+                            .color(if active {
+                                theme.accent_fg
+                            } else {
+                                theme.text_subtle
+                            }),
+                    ),
+            )
+            .on_press(move |s: &mut AppState, _tx: &mut Tx| s.set_history_filter(m)),
         );
     }
 
@@ -1875,7 +1878,7 @@ fn app_footer(key: &'static str, win_w: f32, interactive: bool, font: Family, th
         .items_center()
         .justify_between()
         .opacity(if interactive { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.18, EASE_OUT))
+        .opacity_motion(Curve::tween(0.16, EASE_OUT))
         .child(
             row()
                 .gap(12.0)

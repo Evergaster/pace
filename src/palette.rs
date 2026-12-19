@@ -1,5 +1,5 @@
 use rune::{
-    Color, Cursor, El, Key, KeyEvent, ScrollSpec, Transition, Tx, col, el, icon, row, text,
+    Anim, Color, Cursor, El, Key, KeyEvent, ScrollSpec, Transition, Tx, col, el, icon, row, text,
     text_input,
 };
 
@@ -513,11 +513,20 @@ pub fn palette_view(s: &AppState) -> El {
         .fill(t.surface)
         .border(1.0, t.border)
         .shadow(20.0, 45.0, Color::BLACK.alpha(0.55))
+        .transition(Transition::none())
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .on_press(|_: &mut AppState| {})
         .child(search_box);
 
     if !query_str.trim().is_empty() {
-        let mut list = col().key("palette-list").w_full().gap(2.0);
+        let mut list = col()
+            .key("palette-list")
+            .w_full()
+            .gap(2.0)
+            .transition(Transition::none())
+            .child_exit(Transition::none())
+            .child_exit_motion(Anim::INSTANT);
         if matches.is_empty() {
             list = list.child(
                 row()
@@ -555,6 +564,7 @@ pub fn palette_view(s: &AppState) -> El {
                     .items_center()
                     .fill(bg)
                     .hover(if is_sel { t.text } else { t.sub_surface })
+                    .hover_motion(Anim::INSTANT, Anim::INSTANT)
                     .cursor(Cursor::Pointer)
                     .child(
                         el().size(14.0, 14.0).center().child(
@@ -588,6 +598,8 @@ pub fn palette_view(s: &AppState) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(Color::BLACK.alpha(0.52))
         .transition(Transition::none())
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .instant_changes()
         .child(
             col()
