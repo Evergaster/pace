@@ -1,7 +1,7 @@
 use rune::tok::TextStyle;
 use rune::{
-    Anim, Color, Curve, Cursor, Easing, El, MotionIntent, ScrollSpec, Span, Spring, Transition,
-    Tx, col, el, rich, row, spacer, text,
+    Anim, Color, Curve, Cursor, Easing, El, Icon, MotionIntent, ScrollSpec, Span, Spring,
+    Transition, Tx, col, el, icon, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -10,11 +10,7 @@ use crate::chart::result_chart_view;
 use crate::config::{CaretStyle, TextAlign};
 use crate::engine::{Engine, EngineState, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
 use crate::heatmap::heatmap_view;
-use crate::icons::{
-    icon_alert_triangle, icon_chart, icon_chevron_right, icon_clock, icon_command, icon_crown,
-    icon_git_branch, icon_globe, icon_keyboard, icon_numbers, icon_palette, icon_punctuation,
-    icon_rotate_cw, icon_settings, icon_type,
-};
+use crate::icons;
 use crate::stats::format_local_short;
 use crate::theme::Theme;
 use crate::{AppState, Page};
@@ -191,14 +187,14 @@ pub fn app_view(s: &AppState, window_size: (f32, f32), system_scale: f32) -> El 
                     .radius(8.0)
                     .center()
                     .cursor(if interactive { Cursor::Pointer } else { Cursor::Default })
-                    .child(icon_chart(16.0, t.text_subtle));
+                    .child(icon(&icons::CHART, 16.0).color(t.text_subtle));
                 let mut settings_btn = el()
                     .key("arena-settings-btn")
                     .size(36.0, 36.0)
                     .radius(8.0)
                     .center()
                     .cursor(if interactive { Cursor::Pointer } else { Cursor::Default })
-                    .child(icon_settings(16.0, t.text_subtle));
+                    .child(icon(&icons::SETTINGS, 16.0).color(t.text_subtle));
                 if interactive {
                     stats_btn = tactile(stats_btn)
                         .hover(Color::WHITE.alpha(0.06))
@@ -289,7 +285,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         words_active,
         interactive,
         None,
-        Some(icon_type(14.0, if words_active { theme.accent } else { theme.text_muted })),
+        Some(icon(&icons::TYPE, 14.0).color(if words_active { theme.accent } else { theme.text_muted })),
         theme,
     );
     let mut time_btn = mode_button(
@@ -298,7 +294,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         time_active,
         interactive,
         None,
-        Some(icon_clock(14.0, if time_active { theme.accent } else { theme.text_muted })),
+        Some(icon(&icons::CLOCK, 14.0).color(if time_active { theme.accent } else { theme.text_muted })),
         theme,
     );
     if interactive {
@@ -366,7 +362,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         punc_on,
         interactive,
         None,
-        Some(icon_punctuation(14.0, if punc_on { theme.accent } else { theme.text_muted })),
+        Some(icon(&icons::PUNCTUATION, 14.0).color(if punc_on { theme.accent } else { theme.text_muted })),
         theme,
     );
     let mut num_btn = mode_button(
@@ -375,7 +371,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         num_on,
         interactive,
         None,
-        Some(icon_numbers(14.0, if num_on { theme.accent } else { theme.text_muted })),
+        Some(icon(&icons::NUMBERS, 14.0).color(if num_on { theme.accent } else { theme.text_muted })),
         theme,
     );
     if interactive {
@@ -419,7 +415,7 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .opacity(0.75)
             .hover(Color::WHITE.alpha(0.05))
             .cursor(Cursor::Pointer)
-            .child(icon_globe(15.0, theme.text_subtle))
+            .child(icon(&icons::GLOBE, 15.0).color(theme.text_subtle))
             .child(
                 text(format_language_label(s.engine.language))
                     .font(TextStyle::new(14.0, 400.0))
@@ -889,7 +885,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .child(
                     result_icon_btn(
                         "btn-next",
-                        icon_chevron_right(19.0, theme.text_subtle),
+                        &icons::CHEVRON_RIGHT,
+                        19.0,
                         "next test  ·  esc",
                         false,
                         theme,
@@ -899,7 +896,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .child(
                     result_icon_btn(
                         "btn-repeat",
-                        icon_rotate_cw(17.0, theme.text_subtle),
+                        &icons::ROTATE_CW,
+                        17.0,
                         "repeat test  ·  enter",
                         false,
                         theme,
@@ -909,7 +907,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .child(
                     result_icon_btn(
                         "btn-practice",
-                        icon_alert_triangle(17.0, theme.text_subtle),
+                        &icons::ALERT_TRIANGLE,
+                        17.0,
                         practice_tip,
                         !has_errors,
                         theme,
@@ -923,7 +922,8 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .child(
                     result_icon_btn(
                         "btn-stats",
-                        icon_chart(17.0, theme.text_subtle),
+                        &icons::CHART,
+                        17.0,
                         "stats  ·  s",
                         false,
                         theme,
@@ -940,7 +940,6 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             ),
         );
 
-    let footer_col = theme.text_subtle;
     let theme_label = theme.name.to_lowercase();
     let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
     let footer_w = (win_w - 160.0).max(content_w);
@@ -954,43 +953,23 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .gap(12.0)
                 .items_center()
                 .child(
-                    footer_link(
-                        "footer-palette",
-                        icon_command(13.0, footer_col),
-                        "palette",
-                        footer_col,
-                    )
-                    .on_press(|s: &mut AppState, tx: &mut Tx| s.open_palette(tx)),
+                    footer_link("footer-palette", &icons::COMMAND, "palette", theme)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.open_palette(tx)),
                 )
                 .child(
-                    footer_link(
-                        "footer-stats",
-                        icon_chart(13.0, footer_col),
-                        "stats",
-                        footer_col,
-                    )
-                    .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx)),
+                    footer_link("footer-stats", &icons::CHART, "stats", theme)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.show_stats(tx)),
                 )
                 .child(
-                    footer_link(
-                        "footer-settings",
-                        icon_settings(13.0, footer_col),
-                        "settings",
-                        footer_col,
-                    )
-                    .on_press(|s: &mut AppState, tx: &mut Tx| s.show_settings(tx)),
+                    footer_link("footer-settings", &icons::SETTINGS, "settings", theme)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.show_settings(tx)),
                 )
                 .child(
-                    footer_link(
-                        "footer-shortcuts",
-                        icon_keyboard(13.0, footer_col),
-                        "shortcuts",
-                        footer_col,
-                    )
-                    .on_press(|s: &mut AppState, tx: &mut Tx| {
-                        s.show_settings(tx);
-                        s.set_settings_category("shortcuts", tx);
-                    }),
+                    footer_link("footer-shortcuts", &icons::KEYBOARD, "shortcuts", theme)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
+                            s.show_settings(tx);
+                            s.set_settings_category("shortcuts", tx);
+                        }),
                 ),
         )
         .child(
@@ -998,25 +977,15 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .gap(12.0)
                 .items_center()
                 .child(
-                    footer_link(
-                        "footer-theme",
-                        icon_palette(13.0, footer_col),
-                        &theme_label,
-                        footer_col,
-                    )
-                    .on_press(|s: &mut AppState, _tx: &mut Tx| s.next_theme()),
+                    footer_link("footer-theme", &icons::PALETTE, &theme_label, theme)
+                        .on_press(|s: &mut AppState, _tx: &mut Tx| s.next_theme()),
                 )
                 .child(
-                    footer_link(
-                        "footer-version",
-                        icon_git_branch(13.0, footer_col),
-                        &version_label,
-                        footer_col,
-                    )
-                    .on_press(|s: &mut AppState, tx: &mut Tx| {
-                        s.show_settings(tx);
-                        s.set_settings_category("about", tx);
-                    }),
+                    footer_link("footer-version", &icons::GIT_BRANCH, &version_label, theme)
+                        .on_press(|s: &mut AppState, tx: &mut Tx| {
+                            s.show_settings(tx);
+                            s.set_settings_category("about", tx);
+                        }),
                 ),
         );
 
@@ -1037,7 +1006,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .radius(4.0)
                 .fill(theme.accent)
                 .center()
-                .child(icon_crown(12.0, theme.accent_fg)),
+                .child(icon(&icons::CROWN, 12.0).color(theme.accent_fg)),
         );
     }
 
@@ -1765,7 +1734,8 @@ fn mt_stat_col(label: &str, value: &str, style: TextStyle, theme: &Theme) -> El 
 
 fn result_icon_btn(
     key: &'static str,
-    icon: El,
+    ic: &'static Icon,
+    size: f32,
     hint: &'static str,
     disabled: bool,
     theme: &Theme,
@@ -1778,12 +1748,18 @@ fn result_icon_btn(
         .center()
         .cursor(if disabled { Cursor::Default } else { Cursor::Pointer });
     if disabled {
-        btn = btn.opacity(0.28).child(icon);
+        btn = btn
+            .opacity(0.28)
+            .child(icon(ic, size).color(theme.text_subtle));
     } else {
         btn = tactile(btn)
             .hover_group_pointer()
             .hover(theme.surface.alpha(0.32))
-            .child(icon.group_opacity(0.65, 1.0));
+            .child(
+                icon(ic, size)
+                    .color(theme.text_subtle)
+                    .group_color(theme.text),
+            );
     }
     btn.on_hover_change(move |s: &mut AppState, hovering, _tx| {
         if hovering {
@@ -1794,27 +1770,27 @@ fn result_icon_btn(
     })
 }
 
-fn footer_link(key: &'static str, icon: El, label: &str, color: Color) -> El {
+fn footer_link(key: &'static str, ic: &'static Icon, label: &str, theme: &Theme) -> El {
     row()
         .key(key)
         .px(6.0)
         .py(4.0)
+        .gap(6.0)
         .radius(4.0)
         .items_center()
         .cursor(Cursor::Pointer)
         .hover_group_pointer()
         .child(
-            row()
-                .gap(6.0)
-                .items_center()
-                .group_opacity(0.68, 1.0)
-                .child(icon)
-                .child(
-                    text(label.to_owned())
-                        .font(TextStyle::new(12.0, 500.0))
-                        .color(color)
-                        .nowrap(),
-                ),
+            icon(ic, 13.0)
+                .color(theme.text_subtle)
+                .group_color(theme.text),
+        )
+        .child(
+            text(label.to_owned())
+                .font(TextStyle::new(12.0, 500.0))
+                .color(theme.text_subtle)
+                .group_color(theme.text)
+                .nowrap(),
         )
 }
 

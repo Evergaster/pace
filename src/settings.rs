@@ -1,16 +1,13 @@
 use rune::text_input;
 use rune::tok::TextStyle;
 use rune::{
-    Align, Anim, Color, Curve, Cursor, Drag, Easing, El, Key, KeyEvent, Phase, ScrollSpec,
-    Shadow, Side, Span, Transition, Tx, col, el, rich, row, rule, text,
+    Align, Anim, Color, Curve, Cursor, Drag, Easing, El, Icon, Key, KeyEvent, Phase, ScrollSpec,
+    Shadow, Side, Span, Transition, Tx, col, el, icon, rich, row, rule, text,
 };
 
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, PRESET_UI_SCALES, TestWidth, TextAlign};
 use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
-use crate::icons::{
-    icon_arrow_left, icon_check, icon_chevron_down, icon_command, icon_info, icon_keyboard,
-    icon_palette, icon_search, icon_sliders, icon_volume,
-};
+use crate::icons;
 use crate::theme::{Theme, themes};
 use crate::AppState;
 
@@ -219,10 +216,9 @@ fn dropdown_trigger(
                 .color(sp.ink)
                 .nowrap(),
         )
-        .child(icon_chevron_down(
-            13.0,
-            if open { sp.ink } else { sp.muted },
-        ));
+        .child(
+            icon(&icons::CHEVRON_DOWN, 13.0).color(if open { sp.ink } else { sp.muted }),
+        );
 
     row()
         .key(key)
@@ -371,7 +367,7 @@ fn caret_card(style: CaretStyle, label: &str, selected: bool, sp: &SettingsPal) 
                         color: sp.bg,
                         ..Shadow::default()
                     })
-                    .child(icon_check(10.0, sp.accent_fg)),
+                    .child(icon(&icons::CHECK, 10.0).color(sp.accent_fg)),
             );
     } else {
         card = card
@@ -607,7 +603,7 @@ fn section_group(key: &'static str, label: &str, sp: &SettingsPal, rows: Vec<El>
 fn nav_item(
     id: &'static str,
     label: &str,
-    icon_el: El,
+    ic: &'static Icon,
     active: bool,
     sp: &SettingsPal,
 ) -> El {
@@ -625,7 +621,7 @@ fn nav_item(
         .hover_group()
         .hover_motion(Anim::INSTANT, Anim::INSTANT)
         .cursor(Cursor::Pointer)
-        .child(icon_el)
+        .child(icon(ic, 15.0).color(ink).group_color(sp.ink))
         .child(
             text(label.to_owned())
                 .font(mono(12.0, if active { 500.0 } else { 400.0 }).lh(16.0))
@@ -669,7 +665,7 @@ fn dropdown_option(
         .cursor(Cursor::Pointer)
         .child(left);
     if selected {
-        r = r.child(icon_check(12.5, sp.ink));
+        r = r.child(icon(&icons::CHECK, 12.5).color(sp.ink));
     }
     r.on_press(on_press)
 }
@@ -1125,7 +1121,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             Color::TRANSPARENT
         })
         .hover(sp.hover)
-        .child(icon_search(14.0, sp.muted))
+        .child(icon(&icons::SEARCH, 14.0).color(sp.muted))
         .child(search_input);
     if search_focused {
         search_row = search_row.box_shadow(ring_in(sp.accent.alpha(0.75)));
@@ -1154,7 +1150,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .hover_group()
         .hover_motion(Anim::INSTANT, Anim::INSTANT)
         .cursor(Cursor::Pointer)
-        .child(icon_arrow_left(14.0, sp.muted))
+        .child(icon(&icons::ARROW_LEFT, 14.0).color(sp.muted).group_color(sp.ink))
         .child(
             text("Back to app")
                 .font(mono(12.0, 400.0).lh(16.0))
@@ -1937,14 +1933,6 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         let rail_w = 240.0 + 16.0 * t;
         let content_gap = 12.0 + 16.0 * t;
 
-        let icon_col = |id: &str| {
-            if active_cat == id {
-                sp.ink
-            } else {
-                sp.muted.alpha(0.85)
-            }
-        };
-
         let rail = col()
             .key("settings-sidebar")
             .w(rail_w)
@@ -1962,28 +1950,28 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     .child(nav_item(
                         "general",
                         "Preferences",
-                        icon_sliders(15.0, icon_col("general")),
+                        &icons::SLIDERS,
                         active_cat == "general",
                         &sp,
                     ))
                     .child(nav_item(
                         "appearance",
                         "Appearance",
-                        icon_palette(15.0, icon_col("appearance")),
+                        &icons::PALETTE,
                         active_cat == "appearance",
                         &sp,
                     ))
                     .child(nav_item(
                         "typing",
                         "Typing",
-                        icon_keyboard(15.0, icon_col("typing")),
+                        &icons::KEYBOARD,
                         active_cat == "typing",
                         &sp,
                     ))
                     .child(nav_item(
                         "sound",
                         "Sound",
-                        icon_volume(15.0, icon_col("sound")),
+                        &icons::VOLUME,
                         active_cat == "sound",
                         &sp,
                     )),
@@ -1995,14 +1983,14 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     .child(nav_item(
                         "shortcuts",
                         "Shortcuts",
-                        icon_command(15.0, icon_col("shortcuts")),
+                        &icons::COMMAND,
                         active_cat == "shortcuts",
                         &sp,
                     ))
                     .child(nav_item(
                         "about",
                         "About",
-                        icon_info(15.0, icon_col("about")),
+                        &icons::INFO,
                         active_cat == "about",
                         &sp,
                     )),

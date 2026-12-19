@@ -1,11 +1,12 @@
 use rune::tok::TextStyle;
 use rune::{
-    Color, Cursor, El, Key, KeyEvent, ScrollSpec, Transition, Tx, col, el, row, text, text_input,
+    Color, Cursor, El, Key, KeyEvent, ScrollSpec, Transition, Tx, col, el, icon, row, text,
+    text_input,
 };
 
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, TestWidth, TextAlign};
 use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
-use crate::icons::icon_search;
+use crate::icons;
 use crate::theme::themes;
 use crate::{AppState, Page};
 
@@ -487,7 +488,7 @@ pub fn palette_view(s: &AppState) -> El {
         .px(16.0)
         .gap(12.0)
         .items_center()
-        .child(icon_search(17.0, t.accent.alpha(0.72)))
+        .child(icon(&icons::SEARCH, 17.0).color(t.accent.alpha(0.72)))
         .child(input);
 
     let mut card = col()
