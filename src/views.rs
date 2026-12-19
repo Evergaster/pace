@@ -1124,15 +1124,27 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             tactile(
                 row()
                     .key("stats-back")
+                    .h(30.0)
                     .px(10.0)
-                    .py(6.0)
+                    .gap(6.0)
                     .radius(6.0)
+                    .items_center()
+                    .fill(theme.surface.alpha(0.7))
+                    .border(1.0, theme.border)
+                    .hover(theme.sub_surface)
+                    .hover_group()
                     .cursor(Cursor::Pointer)
-                    .hover(Color::WHITE.alpha(0.05))
                     .child(
-                        text("← back (esc)")
-                            .font(TextStyle::new(12.5, 500.0))
-                            .color(theme.text_subtle),
+                        icon(&icons::ARROW_LEFT, 13.0)
+                            .color(theme.text_subtle)
+                            .group_color(theme.text),
+                    )
+                    .child(
+                        text("back (esc)")
+                            .font(TextStyle::new(12.0, 500.0))
+                            .color(theme.text_subtle)
+                            .group_color(theme.text)
+                            .nowrap(),
                     ),
             )
             .on_press(|s: &mut AppState, tx: &mut Tx| s.close_stats(tx)),
@@ -1144,21 +1156,25 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         )
         .child(
             row()
-                .gap(6.0)
+                .gap(8.0)
                 .items_center()
                 .child(
                     tactile(
                         row()
                             .key("stats-export")
-                            .px(10.0)
-                            .py(6.0)
+                            .h(30.0)
+                            .px(12.0)
                             .radius(6.0)
-                            .hover(Color::WHITE.alpha(0.05))
+                            .items_center()
+                            .fill(theme.surface.alpha(0.7))
+                            .border(1.0, theme.border)
+                            .hover(theme.sub_surface)
                             .cursor(Cursor::Pointer)
                             .child(
                                 text("export csv")
                                     .font(TextStyle::new(12.0, 500.0))
-                                    .color(theme.text_subtle),
+                                    .color(theme.text)
+                                    .nowrap(),
                             ),
                     )
                     .on_press(|s: &mut AppState, tx: &mut Tx| s.export_csv(tx)),
@@ -1167,15 +1183,24 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     tactile(
                         row()
                             .key("stats-clear")
-                            .px(10.0)
-                            .py(6.0)
+                            .h(30.0)
+                            .px(12.0)
                             .radius(6.0)
+                            .items_center()
                             .fill(if s.clear_confirming {
-                                theme.error.alpha(0.18)
+                                theme.error.alpha(0.22)
                             } else {
-                                Color::TRANSPARENT
+                                theme.error.alpha(0.10)
                             })
-                            .hover(theme.error.alpha(0.12))
+                            .border(
+                                1.0,
+                                if s.clear_confirming {
+                                    theme.error.alpha(0.6)
+                                } else {
+                                    theme.error.alpha(0.32)
+                                },
+                            )
+                            .hover(theme.error.alpha(0.22))
                             .cursor(Cursor::Pointer)
                             .child(
                                 text(if s.clear_confirming {
@@ -1184,11 +1209,8 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                     "clear"
                                 })
                                 .font(TextStyle::new(12.0, 500.0))
-                                .color(if s.clear_confirming {
-                                    theme.error
-                                } else {
-                                    theme.error.alpha(0.75)
-                                }),
+                                .color(theme.error)
+                                .nowrap(),
                             ),
                     )
                     .on_press(|s: &mut AppState, tx: &mut Tx| s.click_clear_history(tx)),
@@ -1467,8 +1489,16 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .fill(if active {
                     theme.accent
                 } else {
-                    theme.surface.alpha(0.55)
+                    theme.surface.alpha(0.7)
                 })
+                .border(
+                    1.0,
+                    if active {
+                        theme.accent
+                    } else {
+                        theme.border
+                    },
+                )
                 .hover(if active {
                     theme.accent
                 } else {
@@ -1600,16 +1630,18 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     tactile(
                         row()
                             .key("stats-load-more")
+                            .h(32.0)
                             .px(16.0)
-                            .py(7.0)
                             .radius(6.0)
-                            .fill(theme.surface.alpha(0.55))
+                            .items_center()
+                            .fill(theme.surface.alpha(0.7))
+                            .border(1.0, theme.border)
                             .hover(theme.sub_surface)
                             .cursor(Cursor::Pointer)
                             .child(
                                 text(label)
                                     .font(TextStyle::new(12.0, 500.0).features("'tnum' 1"))
-                                    .color(theme.text_subtle),
+                                    .color(theme.text),
                             ),
                     )
                     .on_press(|s: &mut AppState, _tx: &mut Tx| s.load_more_history()),
