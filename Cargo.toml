@@ -28,6 +28,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd3
 ] }
 rusqlite = "0.37"
 libc = "0.2"
+cpal = "0.18"
 
 [profile.dev]
 opt-level = 0
