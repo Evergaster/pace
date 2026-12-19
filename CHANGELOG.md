@@ -9,4 +9,4 @@
 - Instant Tab / Ctrl+K command palette and searchable two-column Settings.
 - Pure-Rust mechanical switch audio (cpal / PipeWire & ALSA) with two embedded switch packs.
 - Bundled SQLite stats: interactive chart, 52-week heatmap, split PBs, practice mode, and CSV export.
-- Frameless GTK/Qt-style Linux controls, 13 themes, Auto OS scaling, and pace update CLI.
+- Frameless GTK/Qt-style Linux controls, 14 themes, Auto OS scaling, and pace update CLI.

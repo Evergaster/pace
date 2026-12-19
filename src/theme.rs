@@ -139,8 +139,8 @@ fn make_theme(
     }
 }
 
-pub fn themes() -> &'static [Theme; 13] {
-    static CACHE: OnceLock<[Theme; 13]> = OnceLock::new();
+pub fn themes() -> &'static [Theme; 14] {
+    static CACHE: OnceLock<[Theme; 14]> = OnceLock::new();
     CACHE.get_or_init(|| [
     make_theme(
         "serika-dark",
@@ -336,6 +336,21 @@ pub fn themes() -> &'static [Theme; 13] {
         0x79a617,
         0xa61717,
         0x731010,
+    ),
+    make_theme(
+        "monochrome",
+        "Monochrome",
+        "Soft matte charcoal and brushed silver grayscale",
+        0x1b1b1b,
+        0x242424,
+        0x303030,
+        0xd4d4d4, 0.10,
+        0xdcdcdc,
+        0x6e6e6e,
+        0x8c8c8c,
+        0xc8c8c8,
+        0xc27070,
+        0x9e5050,
     ),
     ])
 }
