@@ -61,6 +61,22 @@
 
 - `Escape`: Close open dropdown, clear search query, or return to app
 
+## Install (Linux)
+
+Install the latest release into `~/.local/bin/pace` (no `sudo` required, SHA-256 verified):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/fahadshahbaz/pace/main/install.sh | sh
+```
+
+Update anytime from the terminal:
+
+```sh
+pace update
+```
+
+Or download `pace-linux-x86_64.tar.gz` and `SHA256SUMS` directly from [GitHub Releases](https://github.com/fahadshahbaz/pace/releases).
+
 ## Building from Source
 
 ### Prerequisites

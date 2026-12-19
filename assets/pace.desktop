@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pace
+Comment=A minimalistic, keyboard-centric typing experience
+Exec=pace
+Icon=pace
+Terminal=false
+Categories=Utility;Education;
+Keywords=typing;speed;wpm;keyboard;practice;
+StartupWMClass=pace
