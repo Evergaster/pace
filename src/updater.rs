@@ -166,7 +166,6 @@ pub fn copy_to_clipboard(text: &str) -> bool {
 fn linux_arch() -> Result<&'static str, String> {
     match env::consts::ARCH {
         "x86_64" => Ok("x86_64"),
-        "aarch64" => Ok("aarch64"),
         other => Err(format!("unsupported architecture: {other}")),
     }
 }
