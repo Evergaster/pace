@@ -6,7 +6,7 @@
   **A minimalistic, keyboard-centric typing experience**
 
   GPU-accelerated desktop app written in Rust with [Rune](https://github.com/anomalyco/rune), inspired by [Monkeytype](https://monkeytype.com).
-  Rebuilt from the [original Vala/GTK4 app](https://github.com/fahadshahbaz/pace-vala) for a fast, native, cross-platform foundation across Linux, macOS, and Windows.
+  Rebuilt from the [original Vala/GTK4 app](https://github.com/fahadshahbaz/pace-vala) in Rust for fast native performance on Linux (`x86_64`), with macOS and Windows planned for later.
 </div>
 
 <p align="center">
@@ -65,7 +65,7 @@
 
 - `Escape`: Close open dropdown, clear search query, or return to app
 
-## Install (Linux)
+## Install (Linux x86_64)
 
 Install the latest release into `~/.local/bin/pace` (no `sudo` required, SHA-256 verified):
 
@@ -104,7 +104,7 @@ sudo dnf install clang pkgconf-pkg-config alsa-lib-devel wayland-devel libxkbcom
 sudo apt install clang pkg-config libasound2-dev libwayland-dev libxkbcommon-dev libvulkan-dev
 ```
 
-> **Platform status:** Linux (Wayland/Vulkan) is the primary tested target today. Moving to Rust + Rune + `cpal` gives Pace a native cross-platform UI and audio foundation across Linux, macOS, and Windows.
+> **Platform status:** Linux (`x86_64`, Wayland, Vulkan) is the only supported and tested target today. X11 is currently untested. macOS and Windows are planned future targets (currently unbuilt and untested; time formatting, fonts, clipboard/URL actions, self-update, and config paths still use Linux/POSIX APIs).
 
 ### Build & Run
 
