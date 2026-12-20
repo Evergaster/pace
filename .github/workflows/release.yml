@@ -38,8 +38,10 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Run tests
-        run: cargo test
+      - name: Run tests (default and lean release features)
+        run: |
+          cargo test
+          cargo test --no-default-features
 
       - name: Build release binary
         run: cargo build --release --no-default-features --target ${{ matrix.target }}
