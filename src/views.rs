@@ -345,28 +345,25 @@ pub fn app_view(
         root = root.child(changelog_modal(s, t));
     }
 
-    let typing_active = s.page == Page::Typing && s.engine.state == EngineState::Running;
     let on_about = s.page == Page::Settings
         && s.settings_category == "about"
         && s.settings_query.text.trim().is_empty();
-    let pill = if !s.palette_open && !s.changelog_open && !typing_active && !s.update_dismissed {
-        match &s.update_status {
-            crate::updater::UpdateStatus::Available(info) => Some(update_toast(s, info, t)),
-            crate::updater::UpdateStatus::Checking
-                if !on_about && s.update_check_started_at.is_some() =>
-            {
-                Some(update_check_toast(s, t))
-            }
-            crate::updater::UpdateStatus::UpToDate
-            | crate::updater::UpdateStatus::Unavailable(_)
-                if !on_about && s.update_feedback_clear_at.is_some() =>
-            {
-                Some(update_check_toast(s, t))
-            }
-            _ => None,
-        }
-    } else {
-        None
+    let pill = match select_bottom_pill(PillInput {
+        page: s.page,
+        engine_state: s.engine.state,
+        palette_open: s.palette_open,
+        changelog_open: s.changelog_open,
+        on_about,
+        toast: s.toast.as_ref(),
+        update_status: &s.update_status,
+        update_check_active: s.update_check_started_at.is_some(),
+        update_feedback_visible: s.update_feedback_clear_at.is_some(),
+        update_dismissed: s.update_dismissed,
+    }) {
+        BottomPill::Toast(toast) => Some(feedback_toast(s, toast, t)),
+        BottomPill::UpdateAvailable(info) => Some(update_toast(s, info, t)),
+        BottomPill::UpdateCheck => Some(update_check_toast(s, t)),
+        BottomPill::None => None,
     };
     root = root.child(bottom_pill_host(s, pill));
 
@@ -540,6 +537,67 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
         .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BottomPill<'a> {
+    None,
+    Toast(&'a crate::ToastState),
+    UpdateAvailable(&'a crate::updater::ReleaseInfo),
+    UpdateCheck,
+}
+
+#[derive(Clone, Copy)]
+struct PillInput<'a> {
+    page: Page,
+    engine_state: EngineState,
+    palette_open: bool,
+    changelog_open: bool,
+    on_about: bool,
+    toast: Option<&'a crate::ToastState>,
+    update_status: &'a crate::updater::UpdateStatus,
+    update_check_active: bool,
+    update_feedback_visible: bool,
+    update_dismissed: bool,
+}
+
+fn select_bottom_pill(input: PillInput<'_>) -> BottomPill<'_> {
+    if input.palette_open || input.changelog_open {
+        return BottomPill::None;
+    }
+    if let Some(toast) = input.toast {
+        return BottomPill::Toast(toast);
+    }
+    let typing_active = input.page == Page::Typing && input.engine_state == EngineState::Running;
+    if typing_active || input.update_dismissed {
+        return BottomPill::None;
+    }
+    match input.update_status {
+        crate::updater::UpdateStatus::Available(info) => BottomPill::UpdateAvailable(info),
+        crate::updater::UpdateStatus::Checking if !input.on_about && input.update_check_active => {
+            BottomPill::UpdateCheck
+        }
+        crate::updater::UpdateStatus::UpToDate | crate::updater::UpdateStatus::Unavailable(_)
+            if !input.on_about && input.update_feedback_visible =>
+        {
+            BottomPill::UpdateCheck
+        }
+        _ => BottomPill::None,
+    }
+}
+
+fn toast_text_color(kind: crate::ToastKind, theme: &Theme) -> Color {
+    match kind {
+        crate::ToastKind::Info => theme.text,
+        crate::ToastKind::Error => theme.error,
+    }
+}
+
+fn toast_ring_color(kind: crate::ToastKind, theme: &Theme) -> Color {
+    match kind {
+        crate::ToastKind::Info => theme.text.alpha(0.12),
+        crate::ToastKind::Error => theme.error.alpha(0.32),
+    }
+}
+
 fn bottom_pill_host(s: &AppState, pill: Option<El>) -> El {
     let bottom = match s.page {
         Page::Typing | Page::Results if s.config.show_keytips => 90.0,
@@ -557,10 +615,13 @@ fn bottom_pill_host(s: &AppState, pill: Option<El>) -> El {
     host
 }
 
+type PillDismiss = (&'static str, fn(&mut AppState, &mut Tx));
+
 fn pill_shell(
     state_key: &'static str,
     has_action: bool,
-    dismissible: bool,
+    ring_color: Color,
+    dismiss: Option<PillDismiss>,
     content: El,
     theme: &Theme,
 ) -> El {
@@ -579,7 +640,7 @@ fn pill_shell(
         .justify_center()
         .origin(0.5, 1.0)
         .fill(theme.card_bg.alpha(0.84))
-        .box_shadow(modal_ring(theme.text.alpha(0.12)))
+        .box_shadow(modal_ring(ring_color))
         .animated_changes()
         .frame_motion(Curve::tween(TOAST_MORPH_SECS, SONNER_EASE))
         .transition(sonner_enter_exit)
@@ -596,16 +657,37 @@ fn pill_shell(
                 .child(content),
         );
 
-    if dismissible {
+    if let Some((label, on_dismiss)) = dismiss {
         pill = pill
             .role("button")
-            .label_static("Dismiss update notification")
+            .label_static(label)
             .cursor(Cursor::Pointer)
             .hover_fill(theme.card_bg.alpha(0.94))
-            .on_press(|s: &mut AppState, tx: &mut Tx| s.dismiss_update_popup(tx));
+            .on_press(on_dismiss);
     }
 
     pill
+}
+
+fn feedback_toast(s: &AppState, toast: &crate::ToastState, theme: &Theme) -> El {
+    let state_key = match toast.kind {
+        crate::ToastKind::Info => "pill-state-toast-info",
+        crate::ToastKind::Error => "pill-state-toast-error",
+    };
+    let inner = text(toast.message.clone())
+        .font(fonts::style(s.active_family, 11.5, 500.0).lh(16.0))
+        .color(toast_text_color(toast.kind, theme))
+        .nowrap();
+    pill_shell(
+        state_key,
+        false,
+        toast_ring_color(toast.kind, theme),
+        Some(("Dismiss notification", |s: &mut AppState, _tx: &mut Tx| {
+            s.dismiss_toast();
+        })),
+        inner,
+        theme,
+    )
 }
 
 fn update_check_toast(s: &AppState, theme: &Theme) -> El {
@@ -652,7 +734,17 @@ fn update_check_toast(s: &AppState, theme: &Theme) -> El {
             .nowrap(),
     );
 
-    pill_shell(state_key, false, true, inner, theme)
+    pill_shell(
+        state_key,
+        false,
+        theme.text.alpha(0.12),
+        Some((
+            "Dismiss update notification",
+            AppState::dismiss_update_popup,
+        )),
+        inner,
+        theme,
+    )
 }
 
 fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme) -> El {
@@ -749,7 +841,18 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
         content = content.child(action_btn);
     }
 
-    pill_shell(state_key, !is_updating, !is_updating, content, theme)
+    let dismiss = (!is_updating).then_some((
+        "Dismiss update notification",
+        AppState::dismiss_update_popup as fn(&mut AppState, &mut Tx),
+    ));
+    pill_shell(
+        state_key,
+        !is_updating,
+        theme.text.alpha(0.12),
+        dismiss,
+        content,
+        theme,
+    )
 }
 
 fn mode_button(
@@ -1643,16 +1746,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         );
     }
 
-    let mut page_content = col().w(content_w).gap(24.0).items_center();
-    if let Some(msg) = &s.toast_msg {
-        page_content = page_content.child(
-            el().key("results-toast").child(
-                text(msg.clone())
-                    .font(fonts::style(font, 12.0, 500.0))
-                    .color(theme.error),
-            ),
-        );
-    }
+    let page_content = col().w(content_w).gap(24.0).items_center();
     col()
         .key("results-page")
         .w_full()
@@ -2437,19 +2531,6 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         );
     }
 
-    if let Some(msg) = &s.toast_msg {
-        let is_err = msg.starts_with("Failed")
-            || msg.starts_with("Result not saved")
-            || msg.starts_with("Database");
-        page = page.child(
-            el().key("stats-toast").pt(8.0).child(
-                text(msg.clone())
-                    .font(fonts::style(font, 12.0, 500.0))
-                    .color(if is_err { theme.error } else { theme.accent }),
-            ),
-        );
-    }
-
     let body = col()
         .w(content_w)
         .py(20.0)
@@ -2807,5 +2888,112 @@ mod tests {
             cache.ensure(&engine, font_size, container_w, align, ratio);
             assert_eq!(cache.lines[0].end_word, before_end);
         }
+    }
+
+    #[test]
+    fn active_pill_should_show_toast_on_all_pages_including_active_typing() {
+        let toast = crate::ToastState::error("Disk full".to_owned());
+        for (page, engine_state) in [
+            (Page::Typing, EngineState::Idle),
+            (Page::Typing, EngineState::Running),
+            (Page::Results, EngineState::Completed),
+            (Page::Stats, EngineState::Idle),
+            (Page::Settings, EngineState::Idle),
+        ] {
+            assert_eq!(
+                select_bottom_pill(PillInput {
+                    page,
+                    engine_state,
+                    palette_open: false,
+                    changelog_open: false,
+                    on_about: false,
+                    toast: Some(&toast),
+                    update_status: &crate::updater::UpdateStatus::Idle,
+                    update_check_active: false,
+                    update_feedback_visible: false,
+                    update_dismissed: false,
+                }),
+                BottomPill::Toast(&toast),
+                "expected toast pill on {page:?} / {engine_state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn toast_color_should_follow_explicit_kind_not_message_prefix() {
+        let theme = crate::theme::find_theme("midnight");
+        let deceptive_info = crate::ToastState::info("Failed to worry".to_owned());
+        let arbitrary_err = crate::ToastState::error("Disk full".to_owned());
+        assert_ne!(toast_text_color(deceptive_info.kind, theme), theme.error);
+        assert_eq!(toast_text_color(arbitrary_err.kind, theme), theme.error);
+    }
+
+    #[test]
+    fn expire_toast_should_clear_only_when_deadline_is_reached() {
+        let mut toast = Some(crate::ToastState::info("History cleared".to_owned()));
+        let mut toast_clear_at = Some(10.0);
+        assert!(!crate::expire_toast_at(
+            &mut toast,
+            &mut toast_clear_at,
+            9.9
+        ));
+        assert!(toast.is_some());
+        assert_eq!(toast_clear_at, Some(10.0));
+        assert!(crate::expire_toast_at(
+            &mut toast,
+            &mut toast_clear_at,
+            10.0
+        ));
+        assert!(toast.is_none());
+        assert!(toast_clear_at.is_none());
+    }
+
+    #[test]
+    fn active_pill_should_show_update_states_when_no_toast_is_present() {
+        let info = crate::updater::ReleaseInfo {
+            version: "9.9.9".to_owned(),
+            tag: "v9.9.9".to_owned(),
+            html_url: "https://example.com".to_owned(),
+        };
+        let avail = crate::updater::UpdateStatus::Available(info.clone());
+        let base = PillInput {
+            page: Page::Typing,
+            engine_state: EngineState::Idle,
+            palette_open: false,
+            changelog_open: false,
+            on_about: false,
+            toast: None,
+            update_status: &avail,
+            update_check_active: false,
+            update_feedback_visible: false,
+            update_dismissed: false,
+        };
+        assert_eq!(select_bottom_pill(base), BottomPill::UpdateAvailable(&info));
+        assert_eq!(
+            select_bottom_pill(PillInput {
+                engine_state: EngineState::Running,
+                ..base
+            }),
+            BottomPill::None
+        );
+        let checking = crate::updater::UpdateStatus::Checking;
+        assert_eq!(
+            select_bottom_pill(PillInput {
+                page: Page::Settings,
+                on_about: true,
+                update_status: &checking,
+                update_check_active: true,
+                ..base
+            }),
+            BottomPill::None
+        );
+        assert_eq!(
+            select_bottom_pill(PillInput {
+                update_status: &checking,
+                update_check_active: true,
+                ..base
+            }),
+            BottomPill::UpdateCheck
+        );
     }
 }

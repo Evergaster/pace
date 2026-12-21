@@ -2466,16 +2466,6 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT);
 
-    if let Some(msg) = &s.toast_msg {
-        body = body.child(
-            el().key("settings-toast").child(
-                text(msg.clone())
-                    .font(mono(&sp, 12.0, 500.0))
-                    .color(sp.accent),
-            ),
-        );
-    }
-
     for g in groups {
         body = body.child(g);
     }

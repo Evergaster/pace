@@ -29,6 +29,49 @@ use theme::{Theme, find_theme, next_theme_id};
 use views::LayoutCache;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToastState {
+    pub message: String,
+    pub kind: ToastKind,
+}
+
+impl ToastState {
+    pub fn info(message: String) -> Self {
+        Self {
+            message,
+            kind: ToastKind::Info,
+        }
+    }
+
+    pub fn error(message: String) -> Self {
+        Self {
+            message,
+            kind: ToastKind::Error,
+        }
+    }
+}
+
+pub fn expire_toast_at(
+    toast: &mut Option<ToastState>,
+    toast_clear_at: &mut Option<f64>,
+    now: f64,
+) -> bool {
+    if let Some(due) = *toast_clear_at
+        && now >= due
+    {
+        *toast = None;
+        *toast_clear_at = None;
+        return true;
+    }
+    false
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Typing,
     Results,
@@ -68,7 +111,7 @@ pub struct AppState {
     pub clear_reset_at: Option<f64>,
     pub reset_confirming: bool,
     pub reset_reset_at: Option<f64>,
-    pub toast_msg: Option<String>,
+    pub toast: Option<ToastState>,
     pub toast_clear_at: Option<f64>,
     pub pending_geometry_save_at: Option<f64>,
 
@@ -117,7 +160,9 @@ impl AppState {
             }
         }
         let stats = StatsStore::open_default();
-        let startup_toast = stats.last_error().map(str::to_owned);
+        let startup_toast = stats
+            .last_error()
+            .map(|err| ToastState::error(err.to_owned()));
         let sound = SoundManager::new(config.sound_click.clone(), config.sound_volume);
         let mut engine = Engine::new(&config.language);
         engine.set_punctuation(config.punctuation, false);
@@ -163,7 +208,7 @@ impl AppState {
             clear_reset_at: None,
             reset_confirming: false,
             reset_reset_at: None,
-            toast_msg: startup_toast,
+            toast: startup_toast,
             toast_clear_at: None,
             pending_geometry_save_at: None,
             last_result_is_pb: false,
@@ -214,7 +259,8 @@ impl AppState {
     fn save_config(&mut self) {
         if let Err(err) = self.config.save() {
             eprintln!("pace: {err}");
-            self.toast_msg = Some(err);
+            self.toast = Some(ToastState::error(err));
+            self.toast_clear_at = None;
         }
     }
 
@@ -228,11 +274,16 @@ impl AppState {
         );
     }
 
-    fn set_toast(&mut self, msg: String, tx: &mut Tx) {
-        self.toast_msg = Some(msg);
+    fn set_toast(&mut self, msg: String, kind: ToastKind, tx: &mut Tx) {
+        self.toast = Some(ToastState { message: msg, kind });
         let due = tx.clock() + 4.0;
         self.toast_clear_at = Some(due);
         tx.wake_at(due);
+    }
+
+    pub fn dismiss_toast(&mut self) {
+        self.toast = None;
+        self.toast_clear_at = None;
     }
 
     pub fn set_show_changelog(&mut self, show: bool) {
@@ -308,7 +359,7 @@ impl AppState {
         };
         match updater::relaunch(&exe_path) {
             Ok(()) => tx.close_window(),
-            Err(err) => self.set_toast(err, tx),
+            Err(err) => self.set_toast(err, ToastKind::Error, tx),
         }
     }
 
@@ -446,7 +497,7 @@ impl AppState {
                 Err(err) => {
                     eprintln!("pace: {err}");
                     self.last_result_is_pb = false;
-                    self.set_toast(format!("Result not saved: {err}"), tx);
+                    self.set_toast(format!("Result not saved: {err}"), ToastKind::Error, tx);
                 }
             }
         }
@@ -674,7 +725,7 @@ impl AppState {
         self.engine.reset(self.config.mode, limit);
         self.refresh_layout();
 
-        self.set_toast("Settings reset to defaults".to_owned(), tx);
+        self.set_toast("Settings reset to defaults".to_owned(), ToastKind::Info, tx);
     }
 
     pub fn set_history_filter(&mut self, mode: &'static str, tx: &mut Tx) {
@@ -691,11 +742,14 @@ impl AppState {
     }
 
     pub fn export_csv(&mut self, tx: &mut Tx) {
-        let msg = match self.stats.export_csv() {
-            Ok((path, count)) => format!("✓ Exported {count} tests to {}", path.display()),
-            Err(err) => format!("Failed to export CSV: {err}"),
+        let (msg, kind) = match self.stats.export_csv() {
+            Ok((path, count)) => (
+                format!("✓ Exported {count} tests to {}", path.display()),
+                ToastKind::Info,
+            ),
+            Err(err) => (format!("Failed to export CSV: {err}"), ToastKind::Error),
         };
-        self.set_toast(msg, tx);
+        self.set_toast(msg, kind, tx);
         tx.instant();
     }
 
@@ -712,11 +766,11 @@ impl AppState {
             match self.stats.clear_history() {
                 Ok(()) => {
                     self.refresh_stats_snapshot();
-                    self.set_toast("History cleared".to_owned(), tx);
+                    self.set_toast("History cleared".to_owned(), ToastKind::Info, tx);
                 }
                 Err(err) => {
                     eprintln!("pace: {err}");
-                    self.set_toast(err, tx);
+                    self.set_toast(err, ToastKind::Error, tx);
                 }
             }
         }
@@ -1002,7 +1056,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         .and_then(|mut slot| slot.take());
     if let Some(state) = install_update {
         if let updater::UpdateInstallState::Failed(ref err) = state {
-            s.set_toast(format!("Update failed: {err}"), tx);
+            s.set_toast(format!("Update failed: {err}"), ToastKind::Error, tx);
         }
         s.update_install_state = state;
         tx.animated();
@@ -1032,11 +1086,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
 
-    if let Some(due) = s.toast_clear_at
-        && now >= due
-    {
-        s.toast_msg = None;
-        s.toast_clear_at = None;
+    if expire_toast_at(&mut s.toast, &mut s.toast_clear_at, now) {
         changed = true;
     }
 
