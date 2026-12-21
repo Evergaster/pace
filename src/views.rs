@@ -32,6 +32,10 @@ pub struct CanvasLine {
     pub width: f32,
 }
 
+pub fn typing_arena_width(window_w: f32, test_width: crate::config::TestWidth) -> f32 {
+    (window_w - 160.0).min(test_width.pixels()).max(420.0)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct LayoutCache {
     layout_version: u64,
@@ -49,6 +53,31 @@ pub struct LayoutCache {
 }
 
 impl LayoutCache {
+    fn metrics(font_size: u32, container_w: f32, char_width_ratio: f32) -> (u32, f32, f32) {
+        let ratio_milli = (char_width_ratio * 1000.0).round() as u32;
+        let char_width = font_size as f32 * char_width_ratio;
+        let buffer = char_width * 2.5;
+        let avail = (container_w - 8.0 - buffer).max(char_width * 4.0);
+        (ratio_milli, char_width, avail)
+    }
+
+    fn matches_metrics(
+        &self,
+        engine: &Engine,
+        font_size: u32,
+        avail: f32,
+        ratio_milli: u32,
+        align: TextAlign,
+    ) -> bool {
+        self.layout_version == engine.layout_version
+            && (self.available_width - avail).abs() < 1.0
+            && self.font_size == font_size
+            && self.char_width_milli == ratio_milli
+            && self.text_align == Some(align)
+            && self.word_to_line.len() == engine.words.len()
+            && !self.lines.is_empty()
+    }
+
     pub fn matches(
         &self,
         engine: &Engine,
@@ -57,17 +86,8 @@ impl LayoutCache {
         align: TextAlign,
         char_width_ratio: f32,
     ) -> bool {
-        let ratio_milli = (char_width_ratio * 1000.0).round() as u32;
-        let char_width = font_size as f32 * char_width_ratio;
-        let buffer = char_width * 2.5;
-        let avail = (container_w - 8.0 - buffer).max(char_width * 4.0);
-        self.layout_version == engine.layout_version
-            && (self.available_width - avail).abs() < 1.0
-            && self.font_size == font_size
-            && self.char_width_milli == ratio_milli
-            && self.text_align == Some(align)
-            && self.word_to_line.len() == engine.words.len()
-            && !self.lines.is_empty()
+        let (ratio_milli, _, avail) = Self::metrics(font_size, container_w, char_width_ratio);
+        self.matches_metrics(engine, font_size, avail, ratio_milli, align)
     }
 
     pub fn ensure(
@@ -78,26 +98,15 @@ impl LayoutCache {
         align: TextAlign,
         char_width_ratio: f32,
     ) {
-        let ratio_milli = (char_width_ratio * 1000.0).round() as u32;
+        let (ratio_milli, char_width, avail) =
+            Self::metrics(font_size, container_w, char_width_ratio);
+        if self.matches_metrics(engine, font_size, avail, ratio_milli, align) {
+            return;
+        }
         let fs = font_size as f32;
-        let char_width = fs * char_width_ratio;
         let line_height = (fs * 1.28).round();
         let line_spacing = (line_height * 0.26).round();
         let line_pitch = line_height + line_spacing;
-
-        let buffer = char_width * 2.5;
-        let avail = (container_w - 8.0 - buffer).max(char_width * 4.0);
-
-        if self.layout_version == engine.layout_version
-            && (self.available_width - avail).abs() < 1.0
-            && self.font_size == font_size
-            && self.char_width_milli == ratio_milli
-            && self.text_align == Some(align)
-            && self.word_to_line.len() == engine.words.len()
-            && !self.lines.is_empty()
-        {
-            return;
-        }
 
         self.layout_version = engine.layout_version;
         self.available_width = avail;
@@ -1044,7 +1053,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
 }
 
 fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
-    let arena_w = (win_w - 160.0).min(s.config.test_width.pixels()).max(420.0);
+    let arena_w = typing_arena_width(win_w, s.config.test_width);
     let font_size = s.config.effective_font_size();
     let font = s.active_family;
     let ratio = s.char_width_ratio;
@@ -1178,6 +1187,96 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     page.child(footer)
 }
 
+struct WordRenderCtx<'a> {
+    cur_idx: usize,
+    caret_style: CaretStyle,
+    line_y: f32,
+    char_w: f32,
+    theme: &'a Theme,
+}
+
+#[derive(Default)]
+struct WordSpanOutput {
+    block_char: Option<(char, f32, f32, usize)>,
+    caret_x: Option<f32>,
+}
+
+fn append_word_spans(
+    word: &crate::engine::WordItem,
+    word_idx: usize,
+    word_x: f32,
+    ctx: &WordRenderCtx<'_>,
+    content: &mut String,
+    spans: &mut Vec<Span>,
+) -> WordSpanOutput {
+    let mut out = WordSpanOutput::default();
+    let w_start = content.len();
+
+    if word_idx < ctx.cur_idx {
+        if word.is_perfect() {
+            content.push_str(word.text.as_ref());
+            spans.push(Span::new(w_start, content.len()).color(ctx.theme.text));
+        } else {
+            let mut typed_chars = word.typed.chars();
+            for tc in word.text.chars() {
+                let cs = content.len();
+                content.push(tc);
+                let col = if typed_chars.next() == Some(tc) {
+                    ctx.theme.text
+                } else {
+                    ctx.theme.error
+                };
+                spans.push(
+                    Span::new(cs, content.len())
+                        .color(col)
+                        .underline(ctx.theme.error),
+                );
+            }
+            if word.has_overflow() {
+                let os = content.len();
+                content.push_str(word.overflow_str());
+                spans.push(
+                    Span::new(os, content.len())
+                        .color(ctx.theme.overflow)
+                        .underline(ctx.theme.error),
+                );
+            }
+        }
+    } else if word_idx == ctx.cur_idx {
+        let typed_len = word.typed_char_count();
+        let mut typed_chars = word.typed.chars();
+        for (ci, tc) in word.text.chars().enumerate() {
+            let cs = content.len();
+            content.push(tc);
+            if ci < typed_len {
+                let col = if typed_chars.next() == Some(tc) {
+                    ctx.theme.text
+                } else {
+                    ctx.theme.error
+                };
+                spans.push(Span::new(cs, content.len()).color(col));
+            } else {
+                if ci == typed_len && ctx.caret_style == CaretStyle::Block {
+                    out.block_char =
+                        Some((tc, word_x + ci as f32 * ctx.char_w, ctx.line_y, typed_len));
+                }
+                spans.push(Span::new(cs, content.len()).color(ctx.theme.text_muted));
+            }
+        }
+        if word.has_overflow() {
+            let os = content.len();
+            content.push_str(word.overflow_str());
+            spans.push(Span::new(os, content.len()).color(ctx.theme.overflow));
+        }
+        out.caret_x = Some(word_x + typed_len as f32 * ctx.char_w);
+    } else {
+        content.push_str(word.text.as_ref());
+        spans.push(Span::new(w_start, content.len()).color(ctx.theme.text_muted));
+    }
+
+    out
+}
+
 fn typing_canvas(
     s: &AppState,
     cache: &LayoutCache,
@@ -1226,76 +1325,32 @@ fn typing_canvas(
             let lx = cache.line_x(line, s.config.text_align, effective_margin);
             let ly = l_idx as f32 * line_pitch;
             let space_add = cache.justify_space_add(line, l_idx, s.config.text_align);
+            let word_ctx = WordRenderCtx {
+                cur_idx,
+                caret_style: s.config.caret_style,
+                line_y: ly,
+                char_w,
+                theme,
+            };
 
             if space_add.abs() > 0.01 {
                 let mut char_offset = 0usize;
-                for w_idx in line.start_word..=line.end_word {
-                    let w = &s.engine.words[w_idx];
-                    let extra_x = (w_idx - line.start_word) as f32 * space_add;
+                for (rel_idx, w) in s.engine.words[line.start_word..=line.end_word]
+                    .iter()
+                    .enumerate()
+                {
+                    let w_idx = line.start_word + rel_idx;
+                    let extra_x = rel_idx as f32 * space_add;
                     let wx = lx + char_offset as f32 * char_w + extra_x;
                     let mut content = String::with_capacity(w.text.len() + w.typed.len());
                     let mut spans = Vec::with_capacity(w.text_char_count() + 2);
-
-                    if w_idx < cur_idx {
-                        if w.is_perfect() {
-                            content.push_str(w.text.as_ref());
-                            spans.push(Span::new(0, content.len()).color(theme.text));
-                        } else {
-                            let mut typed_chars = w.typed.chars();
-                            for tc in w.text.chars() {
-                                let cs = content.len();
-                                content.push(tc);
-                                let col = if typed_chars.next() == Some(tc) {
-                                    theme.text
-                                } else {
-                                    theme.error
-                                };
-                                spans.push(
-                                    Span::new(cs, content.len())
-                                        .color(col)
-                                        .underline(theme.error),
-                                );
-                            }
-                            if w.has_overflow() {
-                                let os = content.len();
-                                content.push_str(w.overflow_str());
-                                spans.push(
-                                    Span::new(os, content.len())
-                                        .color(theme.overflow)
-                                        .underline(theme.error),
-                                );
-                            }
-                        }
-                    } else if w_idx == cur_idx {
-                        let typed_len = w.typed_char_count();
-                        let mut typed_chars = w.typed.chars();
-                        for (ci, tc) in w.text.chars().enumerate() {
-                            let cs = content.len();
-                            content.push(tc);
-                            if ci < typed_len {
-                                let col = if typed_chars.next() == Some(tc) {
-                                    theme.text
-                                } else {
-                                    theme.error
-                                };
-                                spans.push(Span::new(cs, content.len()).color(col));
-                            } else {
-                                if ci == typed_len && s.config.caret_style == CaretStyle::Block {
-                                    block_char = Some((tc, wx + ci as f32 * char_w, ly, typed_len));
-                                }
-                                spans.push(Span::new(cs, content.len()).color(theme.text_muted));
-                            }
-                        }
-                        if w.has_overflow() {
-                            let os = content.len();
-                            content.push_str(w.overflow_str());
-                            spans.push(Span::new(os, content.len()).color(theme.overflow));
-                        }
-                        target_caret_x = wx + typed_len as f32 * char_w;
+                    let out = append_word_spans(w, w_idx, wx, &word_ctx, &mut content, &mut spans);
+                    if out.block_char.is_some() {
+                        block_char = out.block_char;
+                    }
+                    if let Some(cx) = out.caret_x {
+                        target_caret_x = cx;
                         target_caret_y = ly;
-                    } else {
-                        content.push_str(w.text.as_ref());
-                        spans.push(Span::new(0, content.len()).color(theme.text_muted));
                     }
 
                     line_els.push(
@@ -1316,84 +1371,23 @@ fn typing_canvas(
                 let mut spans = Vec::with_capacity(24);
                 let mut char_offset = 0usize;
 
-                for w_idx in line.start_word..=line.end_word {
-                    let w = &s.engine.words[w_idx];
-                    let w_start = content.len();
-
-                    if w_idx < cur_idx {
-                        if w.is_perfect() {
-                            content.push_str(w.text.as_ref());
-                            spans.push(Span::new(w_start, content.len()).color(theme.text));
-                        } else {
-                            let mut typed_chars = w.typed.chars();
-                            for tc in w.text.chars() {
-                                let cs = content.len();
-                                content.push(tc);
-                                let ce = content.len();
-                                let col = if typed_chars.next() == Some(tc) {
-                                    theme.text
-                                } else {
-                                    theme.error
-                                };
-                                spans.push(Span::new(cs, ce).color(col).underline(theme.error));
-                            }
-                            if w.has_overflow() {
-                                let os = content.len();
-                                content.push_str(w.overflow_str());
-                                spans.push(
-                                    Span::new(os, content.len())
-                                        .color(theme.overflow)
-                                        .underline(theme.error),
-                                );
-                            }
-                        }
-                        if w_idx < line.end_word {
-                            content.push(' ');
-                        }
-                    } else if w_idx == cur_idx {
-                        let typed_len = w.typed_char_count();
-                        let mut typed_chars = w.typed.chars();
-                        for (ci, tc) in w.text.chars().enumerate() {
-                            let cs = content.len();
-                            content.push(tc);
-                            let ce = content.len();
-                            if ci < typed_len {
-                                let col = if typed_chars.next() == Some(tc) {
-                                    theme.text
-                                } else {
-                                    theme.error
-                                };
-                                spans.push(Span::new(cs, ce).color(col));
-                            } else {
-                                if ci == typed_len && s.config.caret_style == CaretStyle::Block {
-                                    block_char = Some((
-                                        tc,
-                                        lx + (char_offset + ci) as f32 * char_w,
-                                        ly,
-                                        typed_len,
-                                    ));
-                                }
-                                spans.push(Span::new(cs, ce).color(theme.text_muted));
-                            }
-                        }
-                        if w.has_overflow() {
-                            let os = content.len();
-                            content.push_str(w.overflow_str());
-                            spans.push(Span::new(os, content.len()).color(theme.overflow));
-                        }
-                        target_caret_x = lx + (char_offset + typed_len) as f32 * char_w;
-                        target_caret_y = ly;
-                        if w_idx < line.end_word {
-                            content.push(' ');
-                        }
-                    } else {
-                        content.push_str(w.text.as_ref());
-                        spans.push(Span::new(w_start, content.len()).color(theme.text_muted));
-                        if w_idx < line.end_word {
-                            content.push(' ');
-                        }
+                for (rel_idx, w) in s.engine.words[line.start_word..=line.end_word]
+                    .iter()
+                    .enumerate()
+                {
+                    let w_idx = line.start_word + rel_idx;
+                    let wx = lx + char_offset as f32 * char_w;
+                    let out = append_word_spans(w, w_idx, wx, &word_ctx, &mut content, &mut spans);
+                    if out.block_char.is_some() {
+                        block_char = out.block_char;
                     }
-
+                    if let Some(cx) = out.caret_x {
+                        target_caret_x = cx;
+                        target_caret_y = ly;
+                    }
+                    if w_idx < line.end_word {
+                        content.push(' ');
+                    }
                     if w_idx < cur_idx {
                         char_offset += w.text_char_count().max(w.typed_char_count()) + 1;
                     }
@@ -2994,6 +2988,78 @@ mod tests {
                 ..base
             }),
             BottomPill::UpdateCheck
+        );
+    }
+
+    #[test]
+    fn append_word_spans_should_render_completed_error_overflow_and_active_caret() {
+        let theme = crate::theme::find_theme("midnight");
+        let ctx = WordRenderCtx {
+            cur_idx: 2,
+            caret_style: CaretStyle::Block,
+            line_y: 40.0,
+            char_w: 10.0,
+            theme,
+        };
+
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.reset(TestMode::Words, 4);
+        let w0 = engine.words[0].text.to_string();
+        for c in w0.chars() {
+            engine.handle_key(c);
+        }
+        engine.handle_key(' ');
+        // Type word 1 with wrong char + extra overflow chars, then advance to word 2.
+        let w1 = engine.words[1].text.to_string();
+        engine.handle_key('!');
+        for c in w1.chars().skip(1) {
+            engine.handle_key(c);
+        }
+        engine.handle_key('z');
+        engine.handle_key(' ');
+        // Partially type active word 2.
+        let w2_first = engine.words[2].text.chars().next().unwrap();
+        let w2_second = engine.words[2].text.chars().nth(1).unwrap();
+        engine.handle_key(w2_first);
+
+        let mut content = String::new();
+        let mut spans = Vec::new();
+        let out0 = append_word_spans(&engine.words[0], 0, 0.0, &ctx, &mut content, &mut spans);
+        assert_eq!(content, w0);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].color, Some(theme.text));
+        assert!(out0.block_char.is_none());
+        assert!(out0.caret_x.is_none());
+
+        content.clear();
+        spans.clear();
+        let _ = append_word_spans(&engine.words[1], 1, 50.0, &ctx, &mut content, &mut spans);
+        assert_eq!(content, format!("{w1}z"));
+        assert_eq!(spans[0].color, Some(theme.error));
+        assert_eq!(spans[0].underline, Some(theme.error));
+        assert_eq!(spans.last().unwrap().color, Some(theme.overflow));
+        assert_eq!(spans.last().unwrap().underline, Some(theme.error));
+
+        content.clear();
+        spans.clear();
+        let out2 = append_word_spans(&engine.words[2], 2, 120.0, &ctx, &mut content, &mut spans);
+        assert_eq!(out2.caret_x, Some(130.0));
+        assert_eq!(out2.block_char, Some((w2_second, 130.0, 40.0, 1)));
+    }
+
+    #[test]
+    fn layout_cache_matches_should_reuse_identical_metrics_and_invalidate_on_width() {
+        let mut engine = Engine::with_seed("english_200", 7);
+        engine.reset(TestMode::Words, 12);
+        let mut cache = LayoutCache::default();
+        let w_normal = typing_arena_width(1200.0, crate::config::TestWidth::Normal);
+        cache.ensure(&engine, 30, w_normal, TextAlign::Left, 0.6);
+        assert!(cache.matches(&engine, 30, w_normal, TextAlign::Left, 0.6));
+        assert!(!cache.matches(&engine, 30, w_normal - 50.0, TextAlign::Left, 0.6));
+        assert!(!cache.matches(&engine, 36, w_normal, TextAlign::Left, 0.6));
+        assert_eq!(
+            typing_arena_width(400.0, crate::config::TestWidth::Wide),
+            420.0
         );
     }
 }

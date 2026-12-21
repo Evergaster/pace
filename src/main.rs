@@ -262,9 +262,7 @@ impl AppState {
     }
 
     pub fn arena_width(&self) -> f32 {
-        (self.window_w - 160.0)
-            .min(self.config.test_width.pixels())
-            .max(420.0)
+        views::typing_arena_width(self.window_w, self.config.test_width)
     }
 
     pub fn refresh_layout(&mut self) {
