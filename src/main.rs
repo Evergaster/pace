@@ -1154,12 +1154,29 @@ fn scene_update_popup(s: &mut AppState) {
     s.update_dismissed = false;
 }
 
+fn print_help() {
+    println!(
+        "pace {} - minimalist, keyboard-centric typing test
+
+Usage:
+  pace                Launch the app
+  pace update         Update to the latest Linux release
+  pace -v, --version  Print version
+  pace -h, --help     Show this help message",
+        updater::CURRENT_VERSION
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(first) = args.first() {
         match first.as_str() {
-            "--version" | "-V" => {
+            "--version" | "-V" | "-v" | "version" => {
                 println!("pace {}", updater::CURRENT_VERSION);
+                return;
+            }
+            "--help" | "-h" | "help" => {
+                print_help();
                 return;
             }
             "update" => {
