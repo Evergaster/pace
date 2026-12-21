@@ -196,6 +196,7 @@ fn round_toggle(
                 .radius(7.5)
                 .fill(thumb_bg)
                 .absolute(thumb_x, 3.0)
+                .animated_changes()
                 .frame_motion(Curve::tween(0.14, EASE_OUT)),
         )
         .on_press(on_press)
@@ -1215,6 +1216,9 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .gap(8.0)
         .radius(6.0)
         .items_center()
+        .instant_changes()
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .fill(if search_lit {
             sp.hover
         } else {
@@ -1724,6 +1728,9 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .pt(if narrow { 16.0 } else { 48.0 })
         .fill(sp.bg)
         .sticky_top(0.0)
+        .instant_changes()
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .child(header)
         .child(
             el().key("settings-tab-header-fade")
@@ -2290,6 +2297,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .gap(32.0)
         .pt(28.0)
         .pb(80.0)
+        .instant_changes()
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT);
 

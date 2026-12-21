@@ -528,6 +528,8 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
         .center()
         .fill(Color::BLACK.alpha(0.50))
         .transition(Transition::none())
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .child(card)
         .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx))
 }
@@ -778,7 +780,10 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         .child(words_btn)
         .child(time_btn);
 
-    let mut limits_group = mode_group_pill("mode-group-limits", theme);
+    let mut limits_group = mode_group_pill("mode-group-limits", theme)
+        .instant_changes()
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT);
     if words_active {
         for &limit in &WORD_LIMITS {
             let active = s.config.word_limit == limit;
@@ -823,6 +828,8 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         .items_center()
         .opacity(if interactive { 1.0 } else { 0.0 })
         .opacity_motion(Curve::tween(0.16, EASE_OUT))
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .child(mods_group)
         .child(mode_group)
         .child(limits_group)
@@ -913,6 +920,7 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_center()
         .justify_center()
         .transition(Transition::none())
+        .instant_changes()
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
         .child(hud_el);
@@ -1530,6 +1538,9 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_center()
         .pt(12.0)
         .transition(Transition::none())
+        .instant_changes()
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .child(spacer())
         .child(
             page_content
@@ -2098,13 +2109,17 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             }),
                     ),
             )
-            .on_press(move |s: &mut AppState, _tx: &mut Tx| s.set_history_filter(m)),
+            .on_press(move |s: &mut AppState, tx: &mut Tx| s.set_history_filter(m, tx)),
         );
     }
 
     let mut hist_section = col()
+        .key("hist-section")
         .w_full()
         .gap(0.0)
+        .instant_changes()
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .child(
             row()
                 .w_full()
@@ -2249,26 +2264,30 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 snap.total_filtered
             );
             hist_section = hist_section.child(
-                el().w_full().pt(12.0).center().child(
-                    tactile(
-                        row()
-                            .key("stats-load-more")
-                            .h(32.0)
-                            .px(16.0)
-                            .radius(6.0)
-                            .items_center()
-                            .fill(theme.surface.alpha(0.7))
-                            .border(1.0, theme.border)
-                            .hover(theme.sub_surface)
-                            .cursor(Cursor::Pointer)
-                            .child(
-                                text(label)
-                                    .font(fonts::style(font, 12.0, 500.0).features("'tnum' 1"))
-                                    .color(theme.text),
-                            ),
-                    )
-                    .on_press(|s: &mut AppState, _tx: &mut Tx| s.load_more_history()),
-                ),
+                el().key("stats-load-more-wrap")
+                    .w_full()
+                    .pt(12.0)
+                    .center()
+                    .child(
+                        tactile(
+                            row()
+                                .key("stats-load-more")
+                                .h(32.0)
+                                .px(16.0)
+                                .radius(6.0)
+                                .items_center()
+                                .fill(theme.surface.alpha(0.7))
+                                .border(1.0, theme.border)
+                                .hover(theme.sub_surface)
+                                .cursor(Cursor::Pointer)
+                                .child(
+                                    text(label)
+                                        .font(fonts::style(font, 12.0, 500.0).features("'tnum' 1"))
+                                        .color(theme.text),
+                                ),
+                        )
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.load_more_history(tx)),
+                    ),
             );
         }
     }
@@ -2281,6 +2300,9 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_center()
         .pt(TITLEBAR_HEIGHT)
         .transition(Transition::none())
+        .instant_changes()
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
         .child(nav_bar);
 
     if let Some(err) = s.stats.last_error() {

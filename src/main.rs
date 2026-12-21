@@ -264,6 +264,7 @@ impl AppState {
     }
 
     pub fn copy_update_command(&mut self, tx: &mut Tx) {
+        tx.instant();
         if updater::copy_to_clipboard("pace update") {
             self.update_cmd_copy_failed_at = None;
             self.update_cmd_copied_at = Some(tx.clock() + 1.8);
@@ -486,6 +487,7 @@ impl AppState {
             self.next_tick_at = None;
             self.refresh_layout();
             self.sync_timers(tx.clock(), tx);
+            tx.instant();
         } else {
             self.restart_test(tx);
         }
@@ -576,6 +578,7 @@ impl AppState {
         self.settings_query.clear();
         self.settings_dropdown = None;
         tx.focus("settings-query", false);
+        tx.instant();
     }
 
     pub fn toggle_settings_dropdown(&mut self, id: &'static str) {
@@ -599,6 +602,7 @@ impl AppState {
     }
 
     pub fn click_reset_settings(&mut self, tx: &mut Tx) {
+        tx.instant();
         if !self.reset_confirming {
             self.reset_confirming = true;
             let due = tx.clock() + 3.0;
@@ -638,15 +642,17 @@ impl AppState {
         self.set_toast("Settings reset to defaults".to_owned(), tx);
     }
 
-    pub fn set_history_filter(&mut self, mode: &'static str) {
+    pub fn set_history_filter(&mut self, mode: &'static str, tx: &mut Tx) {
         self.history_filter = mode;
         self.history_limit = 25;
         self.refresh_stats_snapshot();
+        tx.instant();
     }
 
-    pub fn load_more_history(&mut self) {
+    pub fn load_more_history(&mut self, tx: &mut Tx) {
         self.history_limit += 25;
         self.refresh_stats_snapshot();
+        tx.instant();
     }
 
     pub fn export_csv(&mut self, tx: &mut Tx) {
@@ -655,9 +661,11 @@ impl AppState {
             Err(err) => format!("Failed to export CSV: {err}"),
         };
         self.set_toast(msg, tx);
+        tx.instant();
     }
 
     pub fn click_clear_history(&mut self, tx: &mut Tx) {
+        tx.instant();
         if !self.clear_confirming {
             self.clear_confirming = true;
             let due = tx.clock() + 3.0;
