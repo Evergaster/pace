@@ -94,6 +94,7 @@ pub struct AppState {
     pub settings_dropdown: Option<&'static str>,
     pub palette_open: bool,
     pub palette_query: TextEdit,
+    pub palette_last_query: String,
     pub palette_selected: usize,
 
     pub layout_cache: LayoutCache,
@@ -193,6 +194,7 @@ impl AppState {
             settings_dropdown: None,
             palette_open: false,
             palette_query: TextEdit::new(""),
+            palette_last_query: String::new(),
             palette_selected: 0,
             layout_cache: LayoutCache::default(),
             window_w,
@@ -785,6 +787,7 @@ impl AppState {
         }
         self.palette_open = true;
         self.palette_query.clear();
+        self.palette_last_query.clear();
         self.palette_selected = 0;
         self.sync_timers(tx.clock(), tx);
         tx.focus("palette-query", false);
@@ -797,6 +800,7 @@ impl AppState {
         }
         self.palette_open = false;
         self.palette_query.clear();
+        self.palette_last_query.clear();
         self.palette_selected = 0;
         if self.page == Page::Typing {
             if self.engine.state == EngineState::Running {

@@ -52,6 +52,16 @@ pub struct CommandItem {
     pub category: &'static str,
     pub swatch: Option<Color>,
     pub action: CommandAction,
+    title_lower: String,
+    search_key: String,
+}
+
+#[derive(Clone, Copy)]
+pub struct ActiveContext<'a> {
+    pub config: &'a crate::config::Config,
+    pub engine: &'a crate::engine::Engine,
+    pub sound_pack: &'a str,
+    pub sound_volume: f64,
 }
 
 fn is_word_char(b: u8) -> bool {
@@ -79,76 +89,97 @@ fn contains_word(haystack: &str, token: &str) -> bool {
 }
 
 impl CommandItem {
+    fn new(
+        id: Cow<'static, str>,
+        title: String,
+        subtitle: String,
+        category: &'static str,
+        swatch: Option<Color>,
+        action: CommandAction,
+    ) -> Self {
+        let title_lower = title.to_lowercase();
+        let search_key = format!("{title} {subtitle} {category} {id}").to_lowercase();
+        Self {
+            id,
+            title,
+            subtitle,
+            category,
+            swatch,
+            action,
+            title_lower,
+            search_key,
+        }
+    }
+
+    #[cfg(test)]
     pub fn score(&self, query: &str) -> Option<i32> {
         let q = query.trim().to_lowercase();
+        self.score_normalized(&q)
+    }
+
+    fn score_normalized(&self, q: &str) -> Option<i32> {
         if q.is_empty() {
             return None;
         }
-        let title_l = self.title.to_lowercase();
-        let key = format!(
-            "{} {} {} {}",
-            self.title, self.subtitle, self.category, self.id
-        )
-        .to_lowercase();
-        let mut result = if key.starts_with(&q) {
+        let mut result = if self.search_key.starts_with(q) {
             100
-        } else if key.contains(&q) {
+        } else if self.search_key.contains(q) {
             50
         } else {
             0
         };
         for token in q.split_whitespace() {
-            if !key.contains(token) {
+            if !self.search_key.contains(token) {
                 return None;
             }
             result += 20;
-            if title_l.contains(token) {
+            if self.title_lower.contains(token) {
                 result += 10;
             }
-            if contains_word(&title_l, token) {
+            if contains_word(&self.title_lower, token) {
                 result += 25;
-            } else if contains_word(&key, token) {
+            } else if contains_word(&self.search_key, token) {
                 result += 15;
             }
         }
         Some(result)
     }
 
-    pub fn is_active(&self, s: &AppState) -> bool {
+    pub fn is_active_in(&self, ctx: ActiveContext<'_>) -> bool {
         match &self.action {
-            CommandAction::SetTheme(id) => s.config.theme_id == *id,
+            CommandAction::SetTheme(id) => ctx.config.theme_id == *id,
             CommandAction::SetWordLimit(l) => {
-                s.engine.mode == TestMode::Words && s.engine.mode_limit == *l
+                ctx.engine.mode == TestMode::Words && ctx.engine.mode_limit == *l
             }
             CommandAction::SetTimeLimit(l) => {
-                s.engine.mode == TestMode::Time && s.engine.mode_limit == *l
+                ctx.engine.mode == TestMode::Time && ctx.engine.mode_limit == *l
             }
-            CommandAction::SetLanguage(lang) => s.engine.language == *lang,
-            CommandAction::TogglePunctuation => s.engine.punctuation_enabled,
-            CommandAction::ToggleNumbers => s.engine.numbers_enabled,
-            CommandAction::SetMinAccuracy(acc) => s.engine.min_accuracy == *acc,
-            CommandAction::SetSmoothCaret(on) => s.config.smooth_caret == *on,
-            CommandAction::SetCaretStyle(st) => s.config.caret_style == *st,
+            CommandAction::SetLanguage(lang) => ctx.engine.language == *lang,
+            CommandAction::TogglePunctuation => ctx.engine.punctuation_enabled,
+            CommandAction::ToggleNumbers => ctx.engine.numbers_enabled,
+            CommandAction::SetMinAccuracy(acc) => ctx.engine.min_accuracy == *acc,
+            CommandAction::SetSmoothCaret(on) => ctx.config.smooth_caret == *on,
+            CommandAction::SetCaretStyle(st) => ctx.config.caret_style == *st,
             CommandAction::SetFontFamily(name) => {
                 if name.is_empty() {
-                    s.config.font_family.is_empty()
+                    ctx.config.font_family.is_empty()
                 } else {
-                    s.config.font_family.eq_ignore_ascii_case(name)
+                    ctx.config.font_family.eq_ignore_ascii_case(name)
                 }
             }
             CommandAction::SetFontSize(sz) => {
-                (*sz == crate::config::DEFAULT_FONT_SIZE && s.config.font_size == 0)
-                    || s.config.font_size == *sz
+                (*sz == crate::config::DEFAULT_FONT_SIZE && ctx.config.font_size == 0)
+                    || ctx.config.font_size == *sz
             }
-            CommandAction::SetUiScale(pct) => s.config.ui_scale == *pct,
-            CommandAction::SetShowKeytips(on) => s.config.show_keytips == *on,
-            CommandAction::SetTransparentBg(on) => s.config.transparent_bg == *on,
-            CommandAction::SetTextAlign(a) => s.config.text_align == *a,
-            CommandAction::SetTestWidth(w) => s.config.test_width == *w,
-            CommandAction::SetSoundPack(p) => s.sound.pack == *p,
-            CommandAction::SetSoundVolume(v) => (s.sound.volume * 100.0).round() as u32 == *v,
-            CommandAction::SetCheckUpdates(on) => s.config.check_updates == *on,
-            CommandAction::SetShowChangelog(on) => s.config.show_changelog == *on,
+            CommandAction::SetUiScale(pct) => ctx.config.ui_scale == *pct,
+            CommandAction::SetShowKeytips(on) => ctx.config.show_keytips == *on,
+            CommandAction::SetTransparentBg(on) => ctx.config.transparent_bg == *on,
+            CommandAction::SetTextAlign(a) => ctx.config.text_align == *a,
+            CommandAction::SetTestWidth(w) => ctx.config.test_width == *w,
+            CommandAction::SetSoundPack(p) => ctx.sound_pack == *p,
+            CommandAction::SetSoundVolume(v) => (ctx.sound_volume * 100.0).round() as u32 == *v,
+            CommandAction::SetCheckUpdates(on) => ctx.config.check_updates == *on,
+            CommandAction::SetShowChangelog(on) => ctx.config.show_changelog == *on,
             CommandAction::CheckForUpdates
             | CommandAction::OpenChangelog
             | CommandAction::NextTest
@@ -157,6 +188,40 @@ impl CommandItem {
             | CommandAction::ToggleSettings => false,
         }
     }
+}
+
+pub fn sync_palette_selection(selected: &mut usize, last_query: &mut String, query: &str) {
+    if last_query.as_str() != query {
+        *selected = 0;
+        last_query.clear();
+        last_query.push_str(query);
+    }
+}
+
+pub fn effective_palette_selected(
+    selected: usize,
+    last_query: &str,
+    query: &str,
+    count: usize,
+) -> usize {
+    if count == 0 || last_query != query {
+        0
+    } else {
+        selected.min(count - 1)
+    }
+}
+
+pub fn is_query_mutating_key(key: &Key) -> bool {
+    matches!(
+        key,
+        Key::Text(_)
+            | Key::Backspace
+            | Key::Delete
+            | Key::Command('v')
+            | Key::Command('x')
+            | Key::Command('z')
+            | Key::Command('y')
+    )
 }
 
 fn font_slug(name: &str) -> String {
@@ -181,46 +246,46 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     let mut items = Vec::with_capacity(80 + system_fonts.len());
 
     for t in themes() {
-        items.push(CommandItem {
-            id: Cow::Borrowed(t.id),
-            title: format!("Theme > {}", t.name),
-            subtitle: t.description.to_owned(),
-            category: "Theme",
-            swatch: Some(t.accent),
-            action: CommandAction::SetTheme(t.id),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(t.id),
+            format!("Theme > {}", t.name),
+            t.description.to_owned(),
+            "Theme",
+            Some(t.accent),
+            CommandAction::SetTheme(t.id),
+        ));
     }
 
     for &limit in &WORD_LIMITS {
-        items.push(CommandItem {
-            id: Cow::Borrowed(match limit {
+        items.push(CommandItem::new(
+            Cow::Borrowed(match limit {
                 10 => "words-10",
                 25 => "words-25",
                 50 => "words-50",
                 _ => "words-100",
             }),
-            title: format!("Mode > {limit} words"),
-            subtitle: format!("Switch to {limit} words typing test"),
-            category: "Mode",
-            swatch: None,
-            action: CommandAction::SetWordLimit(limit),
-        });
+            format!("Mode > {limit} words"),
+            format!("Switch to {limit} words typing test"),
+            "Mode",
+            None,
+            CommandAction::SetWordLimit(limit),
+        ));
     }
 
     for &limit in &TIME_LIMITS {
-        items.push(CommandItem {
-            id: Cow::Borrowed(match limit {
+        items.push(CommandItem::new(
+            Cow::Borrowed(match limit {
                 15 => "time-15",
                 30 => "time-30",
                 60 => "time-60",
                 _ => "time-120",
             }),
-            title: format!("Mode > {limit} seconds"),
-            subtitle: format!("Switch to {limit} seconds timed test"),
-            category: "Mode",
-            swatch: None,
-            action: CommandAction::SetTimeLimit(limit),
-        });
+            format!("Mode > {limit} seconds"),
+            format!("Switch to {limit} seconds timed test"),
+            "Mode",
+            None,
+            CommandAction::SetTimeLimit(limit),
+        ));
     }
 
     let lang_meta: [(&str, &str); 4] = [
@@ -233,32 +298,32 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
         ),
     ];
     for (code, (id, desc)) in SUPPORTED_LANGUAGES.iter().zip(lang_meta) {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Language > {}", format_language_label(code)),
-            subtitle: desc.to_owned(),
-            category: "Language",
-            swatch: None,
-            action: CommandAction::SetLanguage(code),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Language > {}", format_language_label(code)),
+            desc.to_owned(),
+            "Language",
+            None,
+            CommandAction::SetLanguage(code),
+        ));
     }
 
-    items.push(CommandItem {
-        id: Cow::Borrowed("mod-punctuation-toggle"),
-        title: "Typing > Punctuation".to_owned(),
-        subtitle: "Toggle capitalization, periods, commas, and quotes".to_owned(),
-        category: "Typing",
-        swatch: None,
-        action: CommandAction::TogglePunctuation,
-    });
-    items.push(CommandItem {
-        id: Cow::Borrowed("mod-numbers-toggle"),
-        title: "Typing > Numbers".to_owned(),
-        subtitle: "Toggle digits and numbers intermixed with words".to_owned(),
-        category: "Typing",
-        swatch: None,
-        action: CommandAction::ToggleNumbers,
-    });
+    items.push(CommandItem::new(
+        Cow::Borrowed("mod-punctuation-toggle"),
+        "Typing > Punctuation".to_owned(),
+        "Toggle capitalization, periods, commas, and quotes".to_owned(),
+        "Typing",
+        None,
+        CommandAction::TogglePunctuation,
+    ));
+    items.push(CommandItem::new(
+        Cow::Borrowed("mod-numbers-toggle"),
+        "Typing > Numbers".to_owned(),
+        "Toggle digits and numbers intermixed with words".to_owned(),
+        "Typing",
+        None,
+        CommandAction::ToggleNumbers,
+    ));
 
     for (acc, id) in [
         (0, "min-accuracy-0"),
@@ -277,28 +342,28 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
         } else {
             format!("Fail test immediately if accuracy falls below {acc}%")
         };
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
             title,
             subtitle,
-            category: "Typing",
-            swatch: None,
-            action: CommandAction::SetMinAccuracy(acc),
-        });
+            "Typing",
+            None,
+            CommandAction::SetMinAccuracy(acc),
+        ));
     }
 
     for (on, id, label) in [
         (true, "caret-smooth-on", "on"),
         (false, "caret-smooth-off", "off"),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Smooth caret > {label}"),
-            subtitle: "Glide or snap between characters".to_owned(),
-            category: "Caret",
-            swatch: None,
-            action: CommandAction::SetSmoothCaret(on),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Smooth caret > {label}"),
+            "Glide or snap between characters".to_owned(),
+            "Caret",
+            None,
+            CommandAction::SetSmoothCaret(on),
+        ));
     }
 
     for (style, id) in [
@@ -306,38 +371,38 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
         (CaretStyle::Line, "caret-style-line"),
         (CaretStyle::Underline, "caret-style-underline"),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Caret style > {}", style.as_str()),
-            subtitle: "Cursor shape".to_owned(),
-            category: "Caret",
-            swatch: None,
-            action: CommandAction::SetCaretStyle(style),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Caret style > {}", style.as_str()),
+            "Cursor shape".to_owned(),
+            "Caret",
+            None,
+            CommandAction::SetCaretStyle(style),
+        ));
     }
 
-    items.push(CommandItem {
-        id: Cow::Borrowed("font-family-default"),
-        title: format!("Font family > {}", fonts::DEFAULT_FONT_LABEL),
-        subtitle: "Use bundled default monospace font stack".to_owned(),
-        category: "Appearance",
-        swatch: None,
-        action: CommandAction::SetFontFamily(String::new()),
-    });
+    items.push(CommandItem::new(
+        Cow::Borrowed("font-family-default"),
+        format!("Font family > {}", fonts::DEFAULT_FONT_LABEL),
+        "Use bundled default monospace font stack".to_owned(),
+        "Appearance",
+        None,
+        CommandAction::SetFontFamily(String::new()),
+    ));
     for (idx, name) in system_fonts.iter().enumerate() {
         let slug = font_slug(name);
-        items.push(CommandItem {
-            id: Cow::Owned(if slug.is_empty() {
+        items.push(CommandItem::new(
+            Cow::Owned(if slug.is_empty() {
                 format!("font-family-{idx}")
             } else {
                 format!("font-family-{idx}-{slug}")
             }),
-            title: format!("Font family > {name}"),
-            subtitle: "Switch monospace typeface".to_owned(),
-            category: "Appearance",
-            swatch: None,
-            action: CommandAction::SetFontFamily(name.clone()),
-        });
+            format!("Font family > {name}"),
+            "Switch monospace typeface".to_owned(),
+            "Appearance",
+            None,
+            CommandAction::SetFontFamily(name.clone()),
+        ));
     }
 
     let font_meta: [(&str, &str, &str); 5] = [
@@ -352,14 +417,14 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
         ("font-2.5", "2.5 (52px)", "Huge typing text size"),
     ];
     for (&sz, (id, title, desc)) in PRESET_FONT_SIZES.iter().zip(font_meta) {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Font size > {title}"),
-            subtitle: desc.to_owned(),
-            category: "Appearance",
-            swatch: None,
-            action: CommandAction::SetFontSize(sz),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Font size > {title}"),
+            desc.to_owned(),
+            "Appearance",
+            None,
+            CommandAction::SetFontSize(sz),
+        ));
     }
 
     for &pct in &PRESET_UI_SCALES {
@@ -380,28 +445,28 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
                 format!("Lock interface zoom to {pct}%"),
             ),
         };
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("UI scale > {label}"),
-            subtitle: desc,
-            category: "Appearance",
-            swatch: None,
-            action: CommandAction::SetUiScale(pct),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("UI scale > {label}"),
+            desc,
+            "Appearance",
+            None,
+            CommandAction::SetUiScale(pct),
+        ));
     }
 
     for (on, id, label) in [
         (true, "keytips-show", "show"),
         (false, "keytips-hide", "hide"),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Shortcut hints > {label}"),
-            subtitle: "Show or hide esc and tab hints on the homepage".to_owned(),
-            category: "Appearance",
-            swatch: None,
-            action: CommandAction::SetShowKeytips(on),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Shortcut hints > {label}"),
+            "Show or hide esc and tab hints on the homepage".to_owned(),
+            "Appearance",
+            None,
+            CommandAction::SetShowKeytips(on),
+        ));
     }
 
     for (on, id, label, desc) in [
@@ -418,14 +483,14 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             "Use an opaque theme background",
         ),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Transparent background > {label}"),
-            subtitle: desc.to_owned(),
-            category: "Appearance",
-            swatch: None,
-            action: CommandAction::SetTransparentBg(on),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Transparent background > {label}"),
+            desc.to_owned(),
+            "Appearance",
+            None,
+            CommandAction::SetTransparentBg(on),
+        ));
     }
 
     for (align, id, title, desc) in [
@@ -454,14 +519,14 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             "Justify typing test text evenly across lines",
         ),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Text align > {title}"),
-            subtitle: desc.to_owned(),
-            category: "Appearance",
-            swatch: None,
-            action: CommandAction::SetTextAlign(align),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Text align > {title}"),
+            desc.to_owned(),
+            "Appearance",
+            None,
+            CommandAction::SetTextAlign(align),
+        ));
     }
 
     for (width, id, title, desc) in [
@@ -484,14 +549,14 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             "Maximum typing text width for ultrawide screens",
         ),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Test width > {title}"),
-            subtitle: desc.to_owned(),
-            category: "Appearance",
-            swatch: None,
-            action: CommandAction::SetTestWidth(width),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Test width > {title}"),
+            desc.to_owned(),
+            "Appearance",
+            None,
+            CommandAction::SetTestWidth(width),
+        ));
     }
 
     for (pack, id, title, desc) in [
@@ -509,14 +574,14 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
         ),
         ("off", "sound-off", "Off", "Disable key click sounds"),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Sound > {title}"),
-            subtitle: desc.to_owned(),
-            category: "Sound",
-            swatch: None,
-            action: CommandAction::SetSoundPack(pack),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Sound > {title}"),
+            desc.to_owned(),
+            "Sound",
+            None,
+            CommandAction::SetSoundPack(pack),
+        ));
     }
 
     for (vol, id) in [
@@ -525,24 +590,24 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
         (75, "sound-volume-75"),
         (100, "sound-volume-100"),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Sound Volume > {vol}%"),
-            subtitle: "Adjust sound effects volume".to_owned(),
-            category: "Sound",
-            swatch: None,
-            action: CommandAction::SetSoundVolume(vol),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Sound Volume > {vol}%"),
+            "Adjust sound effects volume".to_owned(),
+            "Sound",
+            None,
+            CommandAction::SetSoundVolume(vol),
+        ));
     }
 
-    items.push(CommandItem {
-        id: Cow::Borrowed("updates-check"),
-        title: "Updates > Check for updates".to_owned(),
-        subtitle: "Check GitHub Releases for newer versions".to_owned(),
-        category: "Updates",
-        swatch: None,
-        action: CommandAction::CheckForUpdates,
-    });
+    items.push(CommandItem::new(
+        Cow::Borrowed("updates-check"),
+        "Updates > Check for updates".to_owned(),
+        "Check GitHub Releases for newer versions".to_owned(),
+        "Updates",
+        None,
+        CommandAction::CheckForUpdates,
+    ));
     for (on, id, label, desc) in [
         (
             true,
@@ -557,14 +622,14 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             "Disable automatic background update checks",
         ),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Auto update check > {label}"),
-            subtitle: desc.to_owned(),
-            category: "Updates",
-            swatch: None,
-            action: CommandAction::SetCheckUpdates(on),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Auto update check > {label}"),
+            desc.to_owned(),
+            "Updates",
+            None,
+            CommandAction::SetCheckUpdates(on),
+        ));
     }
     for (on, id, label, desc) in [
         (
@@ -580,69 +645,69 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             "Hide What's new popup after updates",
         ),
     ] {
-        items.push(CommandItem {
-            id: Cow::Borrowed(id),
-            title: format!("Show changelog > {label}"),
-            subtitle: desc.to_owned(),
-            category: "Updates",
-            swatch: None,
-            action: CommandAction::SetShowChangelog(on),
-        });
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Show changelog > {label}"),
+            desc.to_owned(),
+            "Updates",
+            None,
+            CommandAction::SetShowChangelog(on),
+        ));
     }
-    items.push(CommandItem {
-        id: Cow::Borrowed("about-whats-new"),
-        title: "About > What's new".to_owned(),
-        subtitle: "Review release notes included in this version".to_owned(),
-        category: "About",
-        swatch: None,
-        action: CommandAction::OpenChangelog,
-    });
+    items.push(CommandItem::new(
+        Cow::Borrowed("about-whats-new"),
+        "About > What's new".to_owned(),
+        "Review release notes included in this version".to_owned(),
+        "About",
+        None,
+        CommandAction::OpenChangelog,
+    ));
 
-    items.push(CommandItem {
-        id: Cow::Borrowed("action-next"),
-        title: "Action > Next test".to_owned(),
-        subtitle: "Start a new test with shuffled words".to_owned(),
-        category: "Action",
-        swatch: None,
-        action: CommandAction::NextTest,
-    });
-    items.push(CommandItem {
-        id: Cow::Borrowed("action-repeat"),
-        title: "Action > Repeat test".to_owned(),
-        subtitle: "Repeat the same word test".to_owned(),
-        category: "Action",
-        swatch: None,
-        action: CommandAction::RepeatTest,
-    });
-    items.push(CommandItem {
-        id: Cow::Borrowed("view-stats"),
-        title: "Stats > View statistics & history".to_owned(),
-        subtitle: "View all-time metrics, personal bests, and test history".to_owned(),
-        category: "Stats",
-        swatch: None,
-        action: CommandAction::ToggleStats,
-    });
-    items.push(CommandItem {
-        id: Cow::Borrowed("view-settings"),
-        title: "Settings > Open settings".to_owned(),
-        subtitle: "Themes, font size, caret style, alignment, sounds, and shortcuts".to_owned(),
-        category: "Settings",
-        swatch: None,
-        action: CommandAction::ToggleSettings,
-    });
+    items.push(CommandItem::new(
+        Cow::Borrowed("action-next"),
+        "Action > Next test".to_owned(),
+        "Start a new test with shuffled words".to_owned(),
+        "Action",
+        None,
+        CommandAction::NextTest,
+    ));
+    items.push(CommandItem::new(
+        Cow::Borrowed("action-repeat"),
+        "Action > Repeat test".to_owned(),
+        "Repeat the same word test".to_owned(),
+        "Action",
+        None,
+        CommandAction::RepeatTest,
+    ));
+    items.push(CommandItem::new(
+        Cow::Borrowed("view-stats"),
+        "Stats > View statistics & history".to_owned(),
+        "View all-time metrics, personal bests, and test history".to_owned(),
+        "Stats",
+        None,
+        CommandAction::ToggleStats,
+    ));
+    items.push(CommandItem::new(
+        Cow::Borrowed("view-settings"),
+        "Settings > Open settings".to_owned(),
+        "Themes, font size, caret style, alignment, sounds, and shortcuts".to_owned(),
+        "Settings",
+        None,
+        CommandAction::ToggleSettings,
+    ));
 
     items
 }
 
 pub fn filtered_command_indices(commands: &[CommandItem], query: &str) -> Vec<usize> {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
         return Vec::new();
     }
     let mut ranked: Vec<(usize, i32)> = commands
         .iter()
         .enumerate()
-        .filter_map(|(i, cmd)| cmd.score(trimmed).map(|sc| (i, sc)))
+        .filter_map(|(i, cmd)| cmd.score_normalized(&q).map(|sc| (i, sc)))
         .collect();
     ranked.sort_by_key(|a| std::cmp::Reverse(a.1));
     ranked.into_iter().take(15).map(|(i, _)| i).collect()
@@ -691,11 +756,12 @@ pub fn palette_view(s: &AppState) -> El {
     let font = s.active_family;
     let query_str = s.palette_query.text.as_str();
     let matches = filtered_command_indices(&s.commands, query_str);
-    let selected = if matches.is_empty() {
-        0
-    } else {
-        s.palette_selected.min(matches.len() - 1)
-    };
+    let selected = effective_palette_selected(
+        s.palette_selected,
+        &s.palette_last_query,
+        query_str,
+        matches.len(),
+    );
 
     let search_style = fonts::style(font, 13.0, 400.0).lh(20.0);
     let input = text_input(&s.palette_query, search_style)
@@ -716,6 +782,11 @@ pub fn palette_view(s: &AppState) -> El {
                     true
                 }
                 Key::Down if count > 0 => {
+                    sync_palette_selection(
+                        &mut s.palette_selected,
+                        &mut s.palette_last_query,
+                        &s.palette_query.text,
+                    );
                     let cur = s.palette_selected.min(count - 1);
                     s.palette_selected = (cur + 1) % count;
                     let id = &s.commands[matches[s.palette_selected]].id;
@@ -723,6 +794,11 @@ pub fn palette_view(s: &AppState) -> El {
                     true
                 }
                 Key::Up if count > 0 => {
+                    sync_palette_selection(
+                        &mut s.palette_selected,
+                        &mut s.palette_last_query,
+                        &s.palette_query.text,
+                    );
                     let cur = s.palette_selected.min(count - 1);
                     s.palette_selected = (cur + count - 1) % count;
                     let id = &s.commands[matches[s.palette_selected]].id;
@@ -730,6 +806,11 @@ pub fn palette_view(s: &AppState) -> El {
                     true
                 }
                 Key::Enter if count > 0 => {
+                    sync_palette_selection(
+                        &mut s.palette_selected,
+                        &mut s.palette_last_query,
+                        &s.palette_query.text,
+                    );
                     let pick = s.palette_selected.min(count - 1);
                     let action = s.commands[matches[pick]].action.clone();
                     execute_command(s, action, tx);
@@ -742,6 +823,11 @@ pub fn palette_view(s: &AppState) -> El {
                 Key::Command('k') => {
                     s.close_palette(tx);
                     true
+                }
+                _ if is_query_mutating_key(&ev.key) => {
+                    s.palette_selected = 0;
+                    s.palette_last_query.clear();
+                    false
                 }
                 _ => false,
             }
@@ -785,10 +871,16 @@ pub fn palette_view(s: &AppState) -> El {
                 ),
             );
         } else {
+            let active_ctx = ActiveContext {
+                config: &s.config,
+                engine: &s.engine,
+                sound_pack: &s.sound.pack,
+                sound_volume: s.sound.volume,
+            };
             for (row_idx, &cmd_idx) in matches.iter().enumerate() {
                 let item = &s.commands[cmd_idx];
                 let is_sel = row_idx == selected;
-                let active = item.is_active(s);
+                let active = item.is_active_in(active_ctx);
                 let display_title = if active {
                     if let Some(sep) = item.title.find(" > ") {
                         format!("{}✓ {}", &item.title[..sep + 3], &item.title[sep + 3..])
@@ -899,5 +991,81 @@ mod tests {
 
         let blur_hits = filtered_command_indices(&cmds, "blur");
         assert!(blur_hits.iter().any(|&i| cmds[i].id == "transparent-bg-on"));
+    }
+
+    #[test]
+    fn command_keys_should_be_precomputed_lowercase_and_rank_title_matches_first() {
+        let cmds = build_commands(&["Maple Mono".to_owned()]);
+        let maple = cmds
+            .iter()
+            .find(|c| c.id == "font-family-0-maple-mono")
+            .unwrap();
+        assert_eq!(maple.title_lower, "font family > maple mono");
+        assert!(maple.search_key.contains("maple mono"));
+        assert!(maple.search_key.contains("font-family-0-maple-mono"));
+        assert_eq!(maple.search_key, maple.search_key.to_lowercase());
+
+        let theme_hits = filtered_command_indices(&cmds, "theme");
+        assert!(!theme_hits.is_empty());
+        assert_eq!(cmds[theme_hits[0]].category, "Theme");
+        assert!(cmds[theme_hits[0]].title_lower.starts_with("theme"));
+        assert!(cmds[0].score("   ").is_none());
+    }
+
+    #[test]
+    fn active_command_matching_should_reflect_config_engine_and_sound() {
+        let mut cfg = crate::config::Config::with_defaults(std::path::PathBuf::from(
+            "/tmp/unused-palette-test.ini",
+        ));
+        cfg.theme_id = "nord".to_owned();
+        cfg.font_size = 0;
+        cfg.font_family = "Maple Mono".to_owned();
+        cfg.transparent_bg = true;
+        let mut engine = crate::engine::Engine::with_seed("english_200", 7);
+        engine.set_punctuation(true, false);
+        engine.reset(TestMode::Words, 50);
+
+        let ctx = ActiveContext {
+            config: &cfg,
+            engine: &engine,
+            sound_pack: "akko_lavenders",
+            sound_volume: 0.75,
+        };
+        let cmds = build_commands(&["Maple Mono".to_owned()]);
+        let is_active_id = |id: &str| cmds.iter().find(|c| c.id == id).unwrap().is_active_in(ctx);
+
+        assert!(is_active_id("nord"));
+        assert!(!is_active_id("monochrome"));
+        assert!(is_active_id("words-50"));
+        assert!(!is_active_id("words-25"));
+        assert!(is_active_id("mod-punctuation-toggle"));
+        assert!(is_active_id("font-1.25"));
+        assert!(is_active_id("font-family-0-maple-mono"));
+        assert!(is_active_id("transparent-bg-on"));
+        assert!(is_active_id("sound-akko-lavenders"));
+        assert!(is_active_id("sound-volume-75"));
+    }
+
+    #[test]
+    fn selection_should_reset_to_top_when_query_changes() {
+        let mut selected = 3;
+        let mut last_query = "theme".to_owned();
+        assert_eq!(
+            effective_palette_selected(selected, &last_query, "theme", 5),
+            3
+        );
+        assert_eq!(
+            effective_palette_selected(selected, &last_query, "theme n", 5),
+            0
+        );
+
+        sync_palette_selection(&mut selected, &mut last_query, "theme n");
+        assert_eq!(selected, 0);
+        assert_eq!(last_query, "theme n");
+
+        assert!(is_query_mutating_key(&Key::Text("a".to_owned())));
+        assert!(is_query_mutating_key(&Key::Backspace));
+        assert!(!is_query_mutating_key(&Key::Down));
+        assert!(!is_query_mutating_key(&Key::Left));
     }
 }
