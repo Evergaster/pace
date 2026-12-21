@@ -1,6 +1,10 @@
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
 
@@ -335,10 +339,14 @@ impl Config {
         }
     }
 
-    pub fn save(&self) {
-        if let Some(parent) = Path::new(&self.path).parent() {
-            let _ = fs::create_dir_all(parent);
-        }
+    pub fn save(&self) -> Result<(), String> {
+        let path = Path::new(&self.path);
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create config directory {}: {e}", parent.display()))?;
         let ini = format!(
             "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
             self.theme_id,
@@ -366,7 +374,31 @@ impl Config {
             self.check_updates,
             self.last_seen_version,
         );
-        let _ = fs::write(&self.path, ini);
+        let seq = SAVE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("config.ini");
+        let tmp_path = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
+        let write_res = (|| -> Result<(), String> {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp_path)
+                .map_err(|e| format!("Failed to create temp config file: {e}"))?;
+            file.write_all(ini.as_bytes())
+                .map_err(|e| format!("Failed to write config file: {e}"))?;
+            file.sync_all()
+                .map_err(|e| format!("Failed to sync config file: {e}"))?;
+            drop(file);
+            fs::rename(&tmp_path, path)
+                .map_err(|e| format!("Failed to replace config file: {e}"))?;
+            Ok(())
+        })();
+        if write_res.is_err() {
+            let _ = fs::remove_file(&tmp_path);
+        }
+        write_res
     }
 }
 
@@ -416,5 +448,62 @@ mod tests {
 
         cfg.parse_ini("[Appearance]\nui_scale=999\n");
         assert_eq!(cfg.ui_scale, 125);
+    }
+
+    #[test]
+    fn save_and_load_should_round_trip_atomically() {
+        let dir = env::temp_dir().join(format!("pace-cfg-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("config.ini");
+        let mut cfg = Config::with_defaults(path.clone());
+        cfg.theme_id = "nord".to_owned();
+        cfg.mode = TestMode::Time;
+        cfg.time_limit = 60;
+        cfg.punctuation = true;
+        cfg.numbers = true;
+        cfg.min_accuracy = 97;
+        cfg.save().unwrap();
+
+        let loaded = Config::load_from(path);
+        assert_eq!(loaded.theme_id, "nord");
+        assert_eq!(loaded.mode, TestMode::Time);
+        assert_eq!(loaded.time_limit, 60);
+        assert!(loaded.punctuation);
+        assert!(loaded.numbers);
+        assert_eq!(loaded.min_accuracy, 97);
+
+        let leftover_tmps = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftover_tmps, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_failure_should_not_truncate_existing_config() {
+        let dir = env::temp_dir().join(format!("pace-cfg-fail-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("config.ini");
+        fs::create_dir_all(&dir).unwrap();
+        let initial = "[Theme]\nid=dracula\n";
+        fs::write(&path, initial).unwrap();
+
+        // Replace target path with a directory sibling so rename fails cleanly on Linux.
+        let as_dir = dir.join("existing_dir");
+        fs::create_dir(&as_dir).unwrap();
+        let bad_cfg = Config::with_defaults(as_dir);
+        assert!(bad_cfg.save().is_err());
+
+        // Original config.ini remains intact.
+        assert_eq!(fs::read_to_string(&path).unwrap(), initial);
+        let leftover_tmps = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftover_tmps, 0);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

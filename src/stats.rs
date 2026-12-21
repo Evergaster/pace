@@ -3,7 +3,7 @@ use std::env;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
 
@@ -82,6 +82,7 @@ pub struct StatsSnapshot {
 
 pub struct StatsStore {
     conn: Option<Connection>,
+    last_error: Option<String>,
 }
 
 impl StatsStore {
@@ -96,32 +97,76 @@ impl StatsStore {
 
     pub fn open_default() -> Self {
         let path = Self::default_path();
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
+        if let Some(parent) = path.parent()
+            && let Err(err) = fs::create_dir_all(parent)
+        {
+            let msg = format!("Failed to create data directory {}: {err}", parent.display());
+            eprintln!("pace: {msg}");
+            return Self {
+                conn: None,
+                last_error: Some(msg),
+            };
         }
         Self::open_at(path)
     }
 
     pub fn open_at(path: PathBuf) -> Self {
-        let conn = Connection::open(path).ok().and_then(|c| {
-            init_schema(&c).ok()?;
-            Some(c)
-        });
-        Self { conn }
+        match Connection::open(&path) {
+            Ok(conn) => match init_schema(&conn) {
+                Ok(()) => Self {
+                    conn: Some(conn),
+                    last_error: None,
+                },
+                Err(err) => {
+                    let msg = format!("Database migration failed: {err}");
+                    eprintln!("pace: {msg}");
+                    Self {
+                        conn: None,
+                        last_error: Some(msg),
+                    }
+                }
+            },
+            Err(err) => {
+                let msg = format!("Failed to open database {}: {err}", path.display());
+                eprintln!("pace: {msg}");
+                Self {
+                    conn: None,
+                    last_error: Some(msg),
+                }
+            }
+        }
+    }
+
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
     }
 
     #[cfg(test)]
     pub fn open_memory() -> Self {
-        let conn = Connection::open_in_memory().ok().and_then(|c| {
-            init_schema(&c).ok()?;
-            Some(c)
-        });
-        Self { conn }
+        match Connection::open_in_memory() {
+            Ok(conn) => match init_schema(&conn) {
+                Ok(()) => Self {
+                    conn: Some(conn),
+                    last_error: None,
+                },
+                Err(err) => Self {
+                    conn: None,
+                    last_error: Some(err.to_string()),
+                },
+            },
+            Err(err) => Self {
+                conn: None,
+                last_error: Some(err.to_string()),
+            },
+        }
     }
 
-    pub fn record_result(&self, engine: &Engine) -> bool {
+    pub fn record_result(&self, engine: &Engine) -> Result<bool, String> {
         let Some(conn) = &self.conn else {
-            return false;
+            return Err(self
+                .last_error
+                .clone()
+                .unwrap_or_else(|| "Database unavailable".to_owned()));
         };
         let mode_str = engine.mode.as_str();
         let limit = engine.mode_limit as i32;
@@ -143,13 +188,12 @@ impl StatsStore {
                 params![mode_str, limit, engine.language, punc, num],
                 |row| row.get::<_, Option<f64>>(0),
             )
-            .ok()
-            .flatten()
+            .map_err(|e| format!("Failed to read personal best: {e}"))?
             .unwrap_or(0.0);
 
         let is_pb = wpm > 0.0 && (prev_max <= 0.0 || wpm > prev_max);
 
-        let _ = conn.execute(
+        conn.execute(
             "INSERT INTO test_results \
              (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15);",
@@ -170,9 +214,10 @@ impl StatsStore {
                 punc,
                 num,
             ],
-        );
+        )
+        .map_err(|e| format!("Failed to save test result: {e}"))?;
 
-        is_pb
+        Ok(is_pb)
     }
 
     pub fn get_best_wpm_for(
@@ -202,10 +247,17 @@ impl StatsStore {
         .unwrap_or(0.0)
     }
 
-    pub fn snapshot(&self, filter_mode: &str, history_limit: usize) -> StatsSnapshot {
+    pub fn snapshot_for(
+        &self,
+        filter_mode: &str,
+        history_limit: usize,
+        language: &str,
+        punctuation: bool,
+        numbers: bool,
+    ) -> StatsSnapshot {
         let overview = self.detailed_overview();
         let momentum = self.momentum_stats();
-        let personal_bests = self.personal_bests();
+        let personal_bests = self.personal_bests_for(language, punctuation, numbers);
         let (activity, period_tests) = self.daily_activity(52);
         let (history, total_filtered) = self.filtered_results(filter_mode, history_limit, 0);
         StatsSnapshot {
@@ -296,23 +348,32 @@ impl StatsStore {
         m
     }
 
-    pub fn personal_bests(&self) -> Vec<PersonalBestItem> {
+    pub fn personal_bests_for(
+        &self,
+        language: &str,
+        punctuation: bool,
+        numbers: bool,
+    ) -> Vec<PersonalBestItem> {
         let mut map: HashMap<(String, i32), (f64, f64)> = HashMap::new();
         if let Some(conn) = &self.conn
             && let Ok(mut stmt) = conn.prepare(
                 "SELECT mode, mode_limit, wpm, accuracy FROM (\
                  SELECT mode, mode_limit, wpm, accuracy, \
-                 ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC) as rn \
-                 FROM test_results) WHERE rn = 1;",
+                 ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC, accuracy DESC, id ASC) as rn \
+                 FROM test_results \
+                 WHERE language = ?1 AND punctuation = ?2 AND numbers = ?3) WHERE rn = 1;",
             )
-            && let Ok(rows) = stmt.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i32>(1)?,
-                    row.get::<_, f64>(2)?,
-                    row.get::<_, f64>(3)?,
-                ))
-            })
+            && let Ok(rows) = stmt.query_map(
+                params![language, i32::from(punctuation), i32::from(numbers)],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i32>(1)?,
+                        row.get::<_, f64>(2)?,
+                        row.get::<_, f64>(3)?,
+                    ))
+                },
+            )
         {
             for r in rows.flatten() {
                 map.insert((r.0, r.1), (r.2, r.3));
@@ -593,14 +654,20 @@ impl StatsStore {
         Ok((path, count))
     }
 
-    pub fn clear_history(&self) {
-        if let Some(conn) = &self.conn {
-            let _ = conn.execute_batch("DELETE FROM test_results; VACUUM;");
-        }
+    pub fn clear_history(&self) -> Result<(), String> {
+        let Some(conn) = &self.conn else {
+            return Err(self
+                .last_error
+                .clone()
+                .unwrap_or_else(|| "Database unavailable".to_owned()));
+        };
+        conn.execute_batch("DELETE FROM test_results; VACUUM;")
+            .map_err(|e| format!("Failed to clear history: {e}"))
     }
 }
 
 fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.busy_timeout(Duration::from_secs(5))?;
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
@@ -642,7 +709,7 @@ fn ensure_column_exists(conn: &Connection, col_name: &str, col_def: &str) -> rus
         .any(|name| name == col_name);
     if !exists {
         let sql = format!("ALTER TABLE test_results ADD COLUMN {col_name} {col_def};");
-        let _ = conn.execute_batch(&sql);
+        conn.execute_batch(&sql)?;
     }
     Ok(())
 }
@@ -754,8 +821,123 @@ mod tests {
         for c in w1.chars() {
             engine.handle_key_at(c, t0 + Duration::from_secs(2));
         }
-        assert!(store.record_result(&engine));
-        assert!(!store.record_result(&engine));
+        assert!(store.record_result(&engine).unwrap());
+        assert!(!store.record_result(&engine).unwrap());
         assert_eq!(store.detailed_overview().total_tests, 2);
+    }
+
+    #[test]
+    fn failed_storage_should_return_errors_and_never_award_pb() {
+        let store = StatsStore::open_at(PathBuf::from("/proc/pace-cannot-open/pace.db"));
+        assert!(store.last_error().is_some());
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.reset(TestMode::Words, 2);
+        assert!(store.record_result(&engine).is_err());
+        assert!(store.clear_history().is_err());
+    }
+
+    #[test]
+    fn record_result_should_fail_on_readonly_query_only_db() {
+        let store = StatsStore::open_memory();
+        store
+            .conn
+            .as_ref()
+            .unwrap()
+            .execute_batch("PRAGMA query_only = ON;")
+            .unwrap();
+        let mut engine = Engine::with_seed("english_200", 1);
+        engine.reset(TestMode::Words, 2);
+        assert!(store.record_result(&engine).is_err());
+        assert!(store.clear_history().is_err());
+    }
+
+    #[test]
+    fn legacy_schema_migration_should_add_modifier_columns() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE test_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp INTEGER NOT NULL,
+                mode TEXT NOT NULL,
+                mode_limit INTEGER NOT NULL,
+                language TEXT NOT NULL,
+                wpm REAL NOT NULL,
+                raw_wpm REAL NOT NULL,
+                accuracy REAL NOT NULL,
+                consistency REAL NOT NULL,
+                elapsed_seconds REAL NOT NULL,
+                correct_chars INTEGER NOT NULL,
+                incorrect_chars INTEGER NOT NULL,
+                extra_chars INTEGER NOT NULL,
+                missed_chars INTEGER NOT NULL
+            );",
+        )
+        .unwrap();
+        init_schema(&conn).unwrap();
+        let store = StatsStore {
+            conn: Some(conn),
+            last_error: None,
+        };
+        assert_eq!(store.get_best_wpm_for("words", 25, "english_200", true, false), 0.0);
+        let timeout: i64 = store
+            .conn
+            .as_ref()
+            .unwrap()
+            .query_row("PRAGMA busy_timeout;", [], |r| r.get(0))
+            .unwrap();
+        assert!(timeout >= 5000);
+    }
+
+    #[test]
+    fn personal_bests_should_scope_by_language_and_mods_and_break_ties() {
+        let store = StatsStore::open_memory();
+        let conn = store.conn.as_ref().unwrap();
+        // Same WPM in english_200 no mods: higher accuracy should win.
+        conn.execute(
+            "INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers)
+             VALUES (1000, 'words', 25, 'english_200', 80.0, 82.0, 94.0, 70.0, 15.0, 100, 2, 0, 0, 0, 0),
+                    (1010, 'words', 25, 'english_200', 80.0, 82.0, 99.0, 75.0, 15.0, 100, 1, 0, 0, 0, 0),
+                    (1020, 'words', 25, 'english_1k', 120.0, 120.0, 100.0, 90.0, 12.0, 100, 0, 0, 0, 0, 0),
+                    (1030, 'words', 25, 'english_200', 110.0, 110.0, 98.0, 85.0, 13.0, 100, 0, 0, 0, 1, 0);",
+            [],
+        )
+        .unwrap();
+
+        let en200 = store.personal_bests_for("english_200", false, false);
+        let w25 = en200
+            .iter()
+            .find(|p| p.mode == "words" && p.mode_limit == 25)
+            .unwrap();
+        assert!((w25.wpm - 80.0).abs() < 1e-6);
+        assert!((w25.accuracy - 99.0).abs() < 1e-6);
+
+        let en200_punc = store.personal_bests_for("english_200", true, false);
+        let w25_punc = en200_punc
+            .iter()
+            .find(|p| p.mode == "words" && p.mode_limit == 25)
+            .unwrap();
+        assert!((w25_punc.wpm - 110.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn calculate_streaks_should_track_active_and_best_runs() {
+        let store = StatsStore::open_memory();
+        let conn = store.conn.as_ref().unwrap();
+        let (ty, tm, td) = today_local_ymd();
+        let today = days_from_civil(ty, tm, td);
+        let ts_for_day = |d: i64| d * 86_400 + 12 * 3_600;
+
+        for offset in [-10, -9, -8, -7, -2, -1, 0] {
+            let ts = ts_for_day(today + offset);
+            conn.execute(
+                "INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers)
+                 VALUES (?1, 'words', 25, 'english_200', 70.0, 72.0, 98.0, 80.0, 20.0, 100, 2, 0, 0, 0, 0);",
+                [ts],
+            )
+            .unwrap();
+        }
+        let ov = store.detailed_overview();
+        assert_eq!(ov.current_streak_days, 3);
+        assert_eq!(ov.best_streak_days, 4);
     }
 }

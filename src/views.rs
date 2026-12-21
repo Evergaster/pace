@@ -1450,6 +1450,19 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         );
     }
 
+    let mut page_content = col()
+        .w(content_w)
+        .gap(24.0)
+        .items_center();
+    if let Some(msg) = &s.toast_msg {
+        page_content = page_content.child(
+            el().key("results-toast").child(
+                text(msg.clone())
+                    .font(fonts::style(font, 12.0, 500.0))
+                    .color(theme.error),
+            ),
+        );
+    }
     col()
         .key("results-page")
         .w_full()
@@ -1459,10 +1472,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .transition(Transition::none())
         .child(spacer())
         .child(
-            col()
-                .w(content_w)
-                .gap(24.0)
-                .items_center()
+            page_content
                 .child(
                     row()
                         .w_full()
@@ -1750,11 +1760,40 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             )
             .child(r)
     };
-    let pb_section = row()
+    let mut pb_scope_parts = vec![s.config.language.replace('_', " ")];
+    if s.config.punctuation {
+        pb_scope_parts.push("punc".to_owned());
+    }
+    if s.config.numbers {
+        pb_scope_parts.push("num".to_owned());
+    }
+    let pb_scope_label = pb_scope_parts.join(" · ");
+    let pb_section = col()
         .w_full()
-        .gap(12.0)
-        .child(pb_group("words", words_pbs))
-        .child(pb_group("time", time_pbs));
+        .gap(8.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(
+                    text("personal bests")
+                        .font(fonts::style(font, 11.5, 600.0))
+                        .color(theme.text_subtle),
+                )
+                .child(
+                    text(pb_scope_label)
+                        .font(fonts::style(font, 11.0, 500.0))
+                        .color(theme.text_muted),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .child(pb_group("words", words_pbs))
+                .child(pb_group("time", time_pbs)),
+        );
 
     let mom = snap.momentum;
     let mom_rows: Vec<(&str, String, String, String, Option<bool>)> = if mom.total_completed > 0 {
@@ -2104,14 +2143,27 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .transition(Transition::none())
         .child(nav_bar);
 
+    if let Some(err) = s.stats.last_error() {
+        page = page.child(
+            el().key("stats-storage-error")
+                .pt(8.0)
+                .child(
+                    text(err.to_owned())
+                        .font(fonts::style(font, 12.0, 500.0))
+                        .color(theme.error),
+                ),
+        );
+    }
+
     if let Some(msg) = &s.toast_msg {
+        let is_err = msg.starts_with("Failed") || msg.starts_with("Result not saved") || msg.starts_with("Database");
         page = page.child(
             el().key("stats-toast")
                 .pt(8.0)
                 .child(
                     text(msg.clone())
                         .font(fonts::style(font, 12.0, 500.0))
-                        .color(theme.accent),
+                        .color(if is_err { theme.error } else { theme.accent }),
                 ),
         );
     }

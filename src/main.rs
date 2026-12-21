@@ -97,16 +97,21 @@ impl AppState {
             let current = updater::CURRENT_VERSION;
             if config.last_seen_version.is_empty() {
                 config.last_seen_version = current.to_owned();
-                config.save();
+                if let Err(err) = config.save() {
+                    eprintln!("pace: {err}");
+                }
             } else if config.last_seen_version != current {
                 config.last_seen_version = current.to_owned();
-                config.save();
+                if let Err(err) = config.save() {
+                    eprintln!("pace: {err}");
+                }
                 if config.show_changelog {
                     changelog_open = true;
                 }
             }
         }
         let stats = StatsStore::open_default();
+        let startup_toast = stats.last_error().map(str::to_owned);
         let sound = SoundManager::new(config.sound_click.clone(), config.sound_volume);
         let mut engine = Engine::new(&config.language);
         engine.set_punctuation(config.punctuation, false);
@@ -152,7 +157,7 @@ impl AppState {
             clear_reset_at: None,
             reset_confirming: false,
             reset_reset_at: None,
-            toast_msg: None,
+            toast_msg: startup_toast,
             toast_clear_at: None,
             last_result_is_pb: false,
             last_result_pb_ref: 0.0,
@@ -193,9 +198,33 @@ impl AppState {
         );
     }
 
+    fn save_config(&mut self) {
+        if let Err(err) = self.config.save() {
+            eprintln!("pace: {err}");
+            self.toast_msg = Some(err);
+        }
+    }
+
+    fn refresh_stats_snapshot(&mut self) {
+        self.stats_snapshot = self.stats.snapshot_for(
+            self.history_filter,
+            self.history_limit,
+            &self.config.language,
+            self.config.punctuation,
+            self.config.numbers,
+        );
+    }
+
+    fn set_toast(&mut self, msg: String, tx: &mut Tx) {
+        self.toast_msg = Some(msg);
+        let due = tx.clock() + 4.0;
+        self.toast_clear_at = Some(due);
+        tx.wake_at(due);
+    }
+
     pub fn set_show_changelog(&mut self, show: bool) {
         self.config.show_changelog = show;
-        self.config.save();
+        self.save_config();
     }
 
     pub fn open_changelog(&mut self, tx: &mut Tx) {
@@ -211,7 +240,7 @@ impl AppState {
 
     pub fn set_check_updates(&mut self, check: bool) {
         self.config.check_updates = check;
-        self.config.save();
+        self.save_config();
     }
 
     pub fn check_updates_now(&mut self) {
@@ -338,14 +367,14 @@ impl AppState {
                 self.next_blink_at = None;
                 self.next_tick_at = None;
                 self.fail_restart_at = None;
-                self.show_results();
+                self.show_results(tx);
                 tx.instant();
             }
         }
         self.sync_timers(tx.clock(), tx);
     }
 
-    fn show_results(&mut self) {
+    fn show_results(&mut self, tx: &mut Tx) {
         self.last_result_is_pb = false;
         self.last_result_pb_ref = 0.0;
         if !self.engine.is_practice {
@@ -356,7 +385,14 @@ impl AppState {
                 self.engine.punctuation_enabled,
                 self.engine.numbers_enabled,
             );
-            self.last_result_is_pb = self.stats.record_result(&self.engine);
+            match self.stats.record_result(&self.engine) {
+                Ok(is_pb) => self.last_result_is_pb = is_pb,
+                Err(err) => {
+                    eprintln!("pace: {err}");
+                    self.last_result_is_pb = false;
+                    self.set_toast(format!("Result not saved: {err}"), tx);
+                }
+            }
         }
         self.result_action_hover = None;
         self.chart_hover = None;
@@ -409,7 +445,7 @@ impl AppState {
         }
         self.page = Page::Stats;
         self.heatmap_hover = None;
-        self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+        self.refresh_stats_snapshot();
         self.sync_timers(tx.clock(), tx);
         tx.blur();
         tx.instant();
@@ -465,7 +501,7 @@ impl AppState {
             }
             Page::Stats => {
                 self.page = Page::Stats;
-                self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+                self.refresh_stats_snapshot();
                 self.sync_timers(tx.clock(), tx);
             }
             _ => {
@@ -538,7 +574,7 @@ impl AppState {
         defaults.window_height = win_h;
         defaults.window_maximized = win_max;
         self.config = defaults;
-        self.config.save();
+        self.save_config();
         self.active_family = fonts::family_for(&self.config.font_family);
         self.char_width_ratio = fonts::measure_char_width_ratio(&self.config.font_family);
 
@@ -556,32 +592,26 @@ impl AppState {
         self.engine.reset(self.config.mode, limit);
         self.refresh_layout();
 
-        self.toast_msg = Some("Settings reset to defaults".to_owned());
-        let due = tx.clock() + 4.0;
-        self.toast_clear_at = Some(due);
-        tx.wake_at(due);
+        self.set_toast("Settings reset to defaults".to_owned(), tx);
     }
 
     pub fn set_history_filter(&mut self, mode: &'static str) {
         self.history_filter = mode;
         self.history_limit = 25;
-        self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+        self.refresh_stats_snapshot();
     }
 
     pub fn load_more_history(&mut self) {
         self.history_limit += 25;
-        self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
+        self.refresh_stats_snapshot();
     }
 
     pub fn export_csv(&mut self, tx: &mut Tx) {
         let msg = match self.stats.export_csv() {
             Ok((path, count)) => format!("✓ Exported {count} tests to {}", path.display()),
-            Err(_) => "Failed to export CSV".to_owned(),
+            Err(err) => format!("Failed to export CSV: {err}"),
         };
-        self.toast_msg = Some(msg);
-        let due = tx.clock() + 4.0;
-        self.toast_clear_at = Some(due);
-        tx.wake_at(due);
+        self.set_toast(msg, tx);
     }
 
     pub fn click_clear_history(&mut self, tx: &mut Tx) {
@@ -593,12 +623,16 @@ impl AppState {
         } else {
             self.clear_confirming = false;
             self.clear_reset_at = None;
-            self.stats.clear_history();
-            self.stats_snapshot = self.stats.snapshot(self.history_filter, self.history_limit);
-            self.toast_msg = Some("History cleared".to_owned());
-            let due = tx.clock() + 4.0;
-            self.toast_clear_at = Some(due);
-            tx.wake_at(due);
+            match self.stats.clear_history() {
+                Ok(()) => {
+                    self.refresh_stats_snapshot();
+                    self.set_toast("History cleared".to_owned(), tx);
+                }
+                Err(err) => {
+                    eprintln!("pace: {err}");
+                    self.set_toast(err, tx);
+                }
+            }
         }
     }
 
@@ -628,21 +662,21 @@ impl AppState {
 
     pub fn set_mode(&mut self, mode: TestMode, tx: &mut Tx) {
         self.config.mode = mode;
-        self.config.save();
+        self.save_config();
         self.restart_test(tx);
     }
 
     pub fn set_word_limit(&mut self, limit: usize, tx: &mut Tx) {
         self.config.mode = TestMode::Words;
         self.config.word_limit = limit;
-        self.config.save();
+        self.save_config();
         self.restart_test(tx);
     }
 
     pub fn set_time_limit(&mut self, limit: usize, tx: &mut Tx) {
         self.config.mode = TestMode::Time;
         self.config.time_limit = limit;
-        self.config.save();
+        self.save_config();
         self.restart_test(tx);
     }
 
@@ -650,7 +684,7 @@ impl AppState {
         let next = !self.engine.punctuation_enabled;
         self.engine.set_punctuation(next, false);
         self.config.punctuation = next;
-        self.config.save();
+        self.save_config();
         self.restart_test(tx);
     }
 
@@ -658,21 +692,21 @@ impl AppState {
         let next = !self.engine.numbers_enabled;
         self.engine.set_numbers(next, false);
         self.config.numbers = next;
-        self.config.save();
+        self.save_config();
         self.restart_test(tx);
     }
 
     pub fn set_language(&mut self, lang: &str, tx: &mut Tx) {
         self.engine.change_language(lang, false);
         self.config.language = self.engine.language.to_owned();
-        self.config.save();
+        self.save_config();
         self.restart_test(tx);
     }
 
     pub fn set_min_accuracy(&mut self, acc: u32, tx: &mut Tx) {
         self.engine.min_accuracy = acc;
         self.config.min_accuracy = acc;
-        self.config.save();
+        self.save_config();
         self.restart_test(tx);
     }
 
@@ -682,7 +716,7 @@ impl AppState {
             return;
         }
         self.config.theme_id = theme.id.to_owned();
-        self.config.save();
+        self.save_config();
     }
 
     pub fn next_theme(&mut self) {
@@ -692,17 +726,17 @@ impl AppState {
 
     pub fn set_smooth_caret(&mut self, enabled: bool) {
         self.config.smooth_caret = enabled;
-        self.config.save();
+        self.save_config();
     }
 
     pub fn set_caret_style(&mut self, style: CaretStyle) {
         self.config.caret_style = style;
-        self.config.save();
+        self.save_config();
     }
 
     pub fn set_font_size(&mut self, size: u32) {
         self.config.font_size = size;
-        self.config.save();
+        self.save_config();
         self.refresh_layout();
     }
 
@@ -722,20 +756,20 @@ impl AppState {
 
     pub fn set_text_align(&mut self, align: TextAlign) {
         self.config.text_align = align;
-        self.config.save();
+        self.save_config();
         self.refresh_layout();
     }
 
     pub fn set_test_width(&mut self, width: TestWidth) {
         self.config.test_width = width;
-        self.config.save();
+        self.save_config();
         self.refresh_layout();
     }
 
     pub fn set_sound_pack(&mut self, pack: &str) {
         self.sound.set_pack(pack);
         self.config.sound_click = pack.to_owned();
-        self.config.save();
+        self.save_config();
         if pack != "off" {
             self.sound.play_click();
         }
@@ -745,7 +779,7 @@ impl AppState {
         let vol = (percent as f64 / 100.0).clamp(0.0, 1.0);
         self.sound.set_volume(vol);
         self.config.sound_volume = vol;
-        self.config.save();
+        self.save_config();
         if percent > 0 {
             self.sound.play_click();
         }
@@ -754,12 +788,12 @@ impl AppState {
     pub fn set_ui_scale(&mut self, percent: u32) {
         let val = if percent == 0 { 0 } else { percent.clamp(75, 200) };
         self.config.ui_scale = val;
-        self.config.save();
+        self.save_config();
     }
 
     pub fn set_show_keytips(&mut self, show: bool) {
         self.config.show_keytips = show;
-        self.config.save();
+        self.save_config();
     }
 
     pub fn set_font_family(&mut self, name: &str) {
@@ -770,7 +804,7 @@ impl AppState {
         self.config.font_family = clean;
         self.active_family = fonts::family_for(&self.config.font_family);
         self.char_width_ratio = fonts::measure_char_width_ratio(&self.config.font_family);
-        self.config.save();
+        self.save_config();
         self.refresh_layout();
     }
 }
@@ -1122,7 +1156,7 @@ fn scene_typing_wrap(s: &mut AppState) {
 }
 
 fn scene_stats(s: &mut AppState) {
-    s.stats_snapshot = s.stats.snapshot("all", 25);
+    s.refresh_stats_snapshot();
     s.page = Page::Stats;
 }
 
