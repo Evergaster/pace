@@ -221,7 +221,7 @@ fn search_tab(
                 .child(
                     text(format!(
                         "No settings match \"{}\"",
-                        ctx.s.settings_query.text.trim()
+                        ctx.s.settings_ui.query.text.trim()
                     ))
                     .font(mono(ctx.sp, 12.5, 500.0))
                     .color(ctx.sp.ink),
@@ -461,7 +461,7 @@ fn about_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
         ],
     ));
 
-    let (update_desc, update_btn_label, update_url) = match &ctx.s.update_status {
+    let (update_desc, update_btn_label, update_url) = match &ctx.s.updater.status {
         crate::updater::UpdateStatus::Idle => (
             "Check GitHub Releases for newer versions".to_owned(),
             "Check now",
@@ -488,7 +488,7 @@ fn about_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
         }
     };
 
-    let is_checking = ctx.s.update_status == crate::updater::UpdateStatus::Checking;
+    let is_checking = ctx.s.updater.status == crate::updater::UpdateStatus::Checking;
     let check_base = row()
         .key("about-check-updates")
         .min_w(112.0)

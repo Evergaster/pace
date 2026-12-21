@@ -754,17 +754,17 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
 pub fn palette_view(s: &AppState) -> El {
     let t = s.theme();
     let font = s.active_family;
-    let query_str = s.palette_query.text.as_str();
+    let query_str = s.palette.query.text.as_str();
     let matches = filtered_command_indices(&s.commands, query_str);
     let selected = effective_palette_selected(
-        s.palette_selected,
-        &s.palette_last_query,
+        s.palette.selected,
+        &s.palette.last_query,
         query_str,
         matches.len(),
     );
 
     let search_style = fonts::style(font, 13.0, 400.0).lh(20.0);
-    let input = text_input(&s.palette_query, search_style)
+    let input = text_input(&s.palette.query, search_style)
         .key("palette-query")
         .label("Search commands")
         .single_line()
@@ -772,9 +772,9 @@ pub fn palette_view(s: &AppState) -> El {
         .color(t.text)
         .caret_color(t.accent)
         .placeholder("Search...", t.text_muted)
-        .on_edit(|s: &mut AppState| &mut s.palette_query)
+        .on_edit(|s: &mut AppState| &mut s.palette.query)
         .on_input_key(|s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
-            let matches = filtered_command_indices(&s.commands, &s.palette_query.text);
+            let matches = filtered_command_indices(&s.commands, &s.palette.query.text);
             let count = matches.len();
             match ev.key {
                 Key::Escape => {
@@ -783,35 +783,35 @@ pub fn palette_view(s: &AppState) -> El {
                 }
                 Key::Down if count > 0 => {
                     sync_palette_selection(
-                        &mut s.palette_selected,
-                        &mut s.palette_last_query,
-                        &s.palette_query.text,
+                        &mut s.palette.selected,
+                        &mut s.palette.last_query,
+                        &s.palette.query.text,
                     );
-                    let cur = s.palette_selected.min(count - 1);
-                    s.palette_selected = (cur + 1) % count;
-                    let id = &s.commands[matches[s.palette_selected]].id;
+                    let cur = s.palette.selected.min(count - 1);
+                    s.palette.selected = (cur + 1) % count;
+                    let id = &s.commands[matches[s.palette.selected]].id;
                     tx.scroll_into_view(format!("cmd-{id}"));
                     true
                 }
                 Key::Up if count > 0 => {
                     sync_palette_selection(
-                        &mut s.palette_selected,
-                        &mut s.palette_last_query,
-                        &s.palette_query.text,
+                        &mut s.palette.selected,
+                        &mut s.palette.last_query,
+                        &s.palette.query.text,
                     );
-                    let cur = s.palette_selected.min(count - 1);
-                    s.palette_selected = (cur + count - 1) % count;
-                    let id = &s.commands[matches[s.palette_selected]].id;
+                    let cur = s.palette.selected.min(count - 1);
+                    s.palette.selected = (cur + count - 1) % count;
+                    let id = &s.commands[matches[s.palette.selected]].id;
                     tx.scroll_into_view(format!("cmd-{id}"));
                     true
                 }
                 Key::Enter if count > 0 => {
                     sync_palette_selection(
-                        &mut s.palette_selected,
-                        &mut s.palette_last_query,
-                        &s.palette_query.text,
+                        &mut s.palette.selected,
+                        &mut s.palette.last_query,
+                        &s.palette.query.text,
                     );
-                    let pick = s.palette_selected.min(count - 1);
+                    let pick = s.palette.selected.min(count - 1);
                     let action = s.commands[matches[pick]].action.clone();
                     execute_command(s, action, tx);
                     true
@@ -825,8 +825,8 @@ pub fn palette_view(s: &AppState) -> El {
                     true
                 }
                 _ if is_query_mutating_key(&ev.key) => {
-                    s.palette_selected = 0;
-                    s.palette_last_query.clear();
+                    s.palette.selected = 0;
+                    s.palette.last_query.clear();
                     false
                 }
                 _ => false,

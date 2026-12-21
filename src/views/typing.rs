@@ -620,7 +620,7 @@ fn typing_canvas(
     // Key the inverted block glyph per character position so it snaps cleanly and never rolls inside the gliding caret.
     // Wait until a cross-line smooth caret glide lands so the target letter never disappears against the background.
     if show_caret
-        && s.block_glyph_ready_at.is_none()
+        && s.timers.block_glyph_ready_at.is_none()
         && let Some((ch_glyph, bx, by, typed_len)) = block_char
     {
         line_stack = line_stack.child(

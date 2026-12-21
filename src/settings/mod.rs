@@ -19,20 +19,20 @@ use crate::theme::Theme;
 
 pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme) -> El {
     let sp = settings_pal(theme, s.active_family, s.config.transparent_bg);
-    let raw_query = s.settings_query.text.trim().to_lowercase();
+    let raw_query = s.settings_ui.query.text.trim().to_lowercase();
     let is_searching = !raw_query.is_empty();
     let active_cat = if is_searching {
         "search"
     } else {
-        s.settings_category
+        s.settings_ui.category
     };
     let narrow = win_w > 0.0 && win_w < 800.0;
     let wrap_rows = narrow;
 
-    let search_focused = s.settings_query.focused;
+    let search_focused = s.settings_ui.query.focused;
     let search_lit = search_focused || is_searching;
 
-    let search_input = text_input(&s.settings_query, mono(&sp, 12.0, 400.0).lh(16.0))
+    let search_input = text_input(&s.settings_ui.query, mono(&sp, 12.0, 400.0).lh(16.0))
         .key("settings-query")
         .label("Search settings")
         .single_line()
@@ -42,13 +42,13 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .color(sp.ink)
         .caret_color(sp.accent)
         .placeholder("Search", sp.muted.alpha(0.65))
-        .on_edit(|s: &mut AppState| &mut s.settings_query)
+        .on_edit(|s: &mut AppState| &mut s.settings_ui.query)
         .on_input_key(
             |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| match ev.key {
                 Key::Escape => {
-                    if s.settings_dropdown.is_some() {
+                    if s.settings_ui.dropdown.is_some() {
                         s.close_settings_dropdown();
-                    } else if !s.settings_query.text.is_empty() {
+                    } else if !s.settings_ui.query.text.is_empty() {
                         s.clear_settings_query(tx);
                     } else {
                         s.close_settings(tx);
@@ -129,14 +129,14 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
     )
     .on_press(|s: &mut AppState, tx: &mut Tx| s.close_settings(tx));
 
-    let dd_open = |id: &str| s.settings_dropdown == Some(id);
+    let dd_open = |id: &str| s.settings_ui.dropdown == Some(id);
 
     let (page_title, page_sub) = if is_searching {
         (
             "Search",
             format!(
                 "Filtering settings for \"{}\"",
-                s.settings_query.text.trim()
+                s.settings_ui.query.text.trim()
             ),
         )
     } else {
@@ -200,35 +200,41 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     .gap(6.0)
                     .radius(6.0)
                     .items_center()
-                    .fill(if s.reset_confirming {
+                    .fill(if s.settings_ui.reset_confirming {
                         sp.error.alpha(0.18)
                     } else {
                         sp.layer2
                     })
-                    .box_shadow(ring_in(if s.reset_confirming {
+                    .box_shadow(ring_in(if s.settings_ui.reset_confirming {
                         sp.error.alpha(0.55)
                     } else {
                         sp.border_base
                     }))
-                    .hover(if s.reset_confirming {
+                    .hover(if s.settings_ui.reset_confirming {
                         sp.error.alpha(0.26)
                     } else {
                         sp.layer3
                     })
                     .cursor(Cursor::Pointer)
-                    .child(icon(&icons::ROTATE_CW, 12.5).color(if s.reset_confirming {
-                        sp.error
-                    } else {
-                        sp.muted
-                    }))
                     .child(
-                        text(if s.reset_confirming {
+                        icon(&icons::ROTATE_CW, 12.5).color(if s.settings_ui.reset_confirming {
+                            sp.error
+                        } else {
+                            sp.muted
+                        }),
+                    )
+                    .child(
+                        text(if s.settings_ui.reset_confirming {
                             "Confirm reset?"
                         } else {
                             "Reset defaults"
                         })
                         .font(mono(&sp, 11.5, 500.0).lh(16.0))
-                        .color(if s.reset_confirming { sp.error } else { sp.ink })
+                        .color(if s.settings_ui.reset_confirming {
+                            sp.error
+                        } else {
+                            sp.ink
+                        })
                         .nowrap(),
                     ),
             )
@@ -302,7 +308,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 "nav",
                 dd_open("nav"),
                 None,
-                category_label(s.settings_category),
+                category_label(s.settings_ui.category),
                 &sp,
             ));
 
@@ -422,7 +428,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .transition(Transition::none())
         .child(scroller);
 
-    if let Some(dd_id) = s.settings_dropdown
+    if let Some(dd_id) = s.settings_ui.dropdown
         && visible_dropdowns.contains(&dd_id)
         && let Some((trigger_key, menu)) = build_dropdown_menu(dd_id, s, system_scale, &sp)
     {

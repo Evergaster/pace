@@ -189,7 +189,7 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         )
         .child(
             el().h(16.0).center().child(
-                text(s.result_action_hover.unwrap_or(""))
+                text(s.hover.result_action.unwrap_or(""))
                     .font(fonts::style(font, 11.5, 400.0))
                     .color(theme.text_subtle.alpha(0.78))
                     .nowrap(),
@@ -285,7 +285,7 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             result_chart_view(
                                 s.engine.timeline(),
                                 pb_ref,
-                                s.chart_hover,
+                                s.hover.chart,
                                 chart_w,
                                 font,
                                 theme,
@@ -350,9 +350,9 @@ fn result_icon_btn(
     }
     btn.on_hover_change(move |s: &mut AppState, hovering, _tx| {
         if hovering {
-            s.result_action_hover = Some(hint);
-        } else if s.result_action_hover == Some(hint) {
-            s.result_action_hover = None;
+            s.hover.result_action = Some(hint);
+        } else if s.hover.result_action == Some(hint) {
+            s.hover.result_action = None;
         }
     })
 }

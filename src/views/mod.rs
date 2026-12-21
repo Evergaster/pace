@@ -177,19 +177,19 @@ pub fn app_view(
     }
 
     let on_about = s.page == Page::Settings
-        && s.settings_category == "about"
-        && s.settings_query.text.trim().is_empty();
+        && s.settings_ui.category == "about"
+        && s.settings_ui.query.text.trim().is_empty();
     let pill = match select_bottom_pill(PillInput {
         page: s.page,
         engine_state: s.engine.state,
-        palette_open: s.palette_open,
+        palette_open: s.palette.open,
         changelog_open: s.changelog_open,
         on_about,
         toast: s.toast.as_ref(),
-        update_status: &s.update_status,
-        update_check_active: s.update_check_started_at.is_some(),
-        update_feedback_visible: s.update_feedback_clear_at.is_some(),
-        update_dismissed: s.update_dismissed,
+        update_status: &s.updater.status,
+        update_check_active: s.updater.check_started_at.is_some(),
+        update_feedback_visible: s.updater.feedback_clear_at.is_some(),
+        update_dismissed: s.updater.dismissed,
     }) {
         BottomPill::Toast(toast) => Some(feedback_toast(s, toast, t)),
         BottomPill::UpdateAvailable(info) => Some(update_toast(s, info, t)),
@@ -198,7 +198,7 @@ pub fn app_view(
     };
     root = root.child(bottom_pill_host(s, pill));
 
-    if s.palette_open {
+    if s.palette.open {
         root = root.child(crate::palette::palette_view(s));
     }
 

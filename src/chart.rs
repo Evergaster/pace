@@ -422,13 +422,13 @@ pub fn result_chart_view(
         .on_pointer_move_local(move |s: &mut AppState, ev, _tx| {
             let samples = s.engine.timeline();
             if samples.is_empty() {
-                s.chart_hover = None;
+                s.hover.chart = None;
                 return;
             }
             let pw = (ev.w - LEFT_M - RIGHT_M).max(120.0);
             let piw = (pw - 2.0 * SIDE_PAD).max(40.0);
             if ev.x < LEFT_M - 8.0 || ev.x > LEFT_M + pw + 8.0 {
-                s.chart_hover = None;
+                s.hover.chart = None;
                 return;
             }
             let min_s = samples.iter().map(|p| p.second).min().unwrap_or(1);
@@ -443,11 +443,11 @@ pub fn result_chart_view(
                     closest = i;
                 }
             }
-            s.chart_hover = Some(closest);
+            s.hover.chart = Some(closest);
         })
         .on_hover_change(|s: &mut AppState, hovering, _tx| {
             if !hovering {
-                s.chart_hover = None;
+                s.hover.chart = None;
             }
         })
 }

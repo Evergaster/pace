@@ -332,7 +332,7 @@ pub(super) fn update_check_toast(s: &AppState, theme: &Theme) -> El {
     use crate::updater::UpdateStatus;
 
     let font = s.active_family;
-    let (state_key, spinner, label, label_color) = match &s.update_status {
+    let (state_key, spinner, label, label_color) = match &s.updater.status {
         UpdateStatus::Checking => (
             "pill-state-checking",
             Some(motion::spinner(
@@ -389,7 +389,7 @@ pub(super) fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, the
     use crate::updater::UpdateInstallState;
 
     let font = s.active_family;
-    let install_state = &s.update_install_state;
+    let install_state = &s.updater.install_state;
     let is_updating = matches!(install_state, UpdateInstallState::Updating);
     let is_ready = matches!(install_state, UpdateInstallState::Ready { .. });
     let is_failed = matches!(install_state, UpdateInstallState::Failed(_));

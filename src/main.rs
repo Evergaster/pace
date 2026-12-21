@@ -79,6 +79,89 @@ pub enum Page {
     Settings,
 }
 
+pub struct SettingsUiState {
+    pub origin: Page,
+    pub query: TextEdit,
+    pub category: &'static str,
+    pub dropdown: Option<&'static str>,
+    pub reset_confirming: bool,
+}
+
+impl Default for SettingsUiState {
+    fn default() -> Self {
+        Self {
+            origin: Page::Typing,
+            query: TextEdit::new(""),
+            category: "general",
+            dropdown: None,
+            reset_confirming: false,
+        }
+    }
+}
+
+pub struct PaletteState {
+    pub open: bool,
+    pub query: TextEdit,
+    pub last_query: String,
+    pub selected: usize,
+}
+
+impl Default for PaletteState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            query: TextEdit::new(""),
+            last_query: String::new(),
+            selected: 0,
+        }
+    }
+}
+
+pub struct UpdaterState {
+    pub status: updater::UpdateStatus,
+    pub check_started_at: Option<f64>,
+    pub feedback_clear_at: Option<f64>,
+    pub pending_status: Option<updater::UpdateStatus>,
+    pub dismissed: bool,
+    pub install_state: updater::UpdateInstallState,
+    pub install_slot: updater::UpdateInstallSlot,
+    pub slot: updater::UpdateSlot,
+}
+
+impl Default for UpdaterState {
+    fn default() -> Self {
+        Self {
+            status: updater::UpdateStatus::Idle,
+            check_started_at: None,
+            feedback_clear_at: None,
+            pending_status: None,
+            dismissed: false,
+            install_state: updater::UpdateInstallState::Idle,
+            install_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct HoverState {
+    pub result_action: Option<&'static str>,
+    pub chart: Option<usize>,
+    pub heatmap: Option<usize>,
+}
+
+#[derive(Default)]
+pub struct TimerDeadlines {
+    pub block_glyph_ready_at: Option<f64>,
+    pub next_blink_at: Option<f64>,
+    pub next_tick_at: Option<f64>,
+    pub fail_restart_at: Option<f64>,
+    pub clear_reset_at: Option<f64>,
+    pub reset_reset_at: Option<f64>,
+    pub toast_clear_at: Option<f64>,
+    pub pending_geometry_save_at: Option<f64>,
+}
+
 pub struct AppState {
     pub config: Config,
     pub engine: Engine,
@@ -88,14 +171,8 @@ pub struct AppState {
 
     pub page: Page,
     pub stats_origin: Page,
-    pub settings_origin: Page,
-    pub settings_query: TextEdit,
-    pub settings_category: &'static str,
-    pub settings_dropdown: Option<&'static str>,
-    pub palette_open: bool,
-    pub palette_query: TextEdit,
-    pub palette_last_query: String,
-    pub palette_selected: usize,
+    pub settings_ui: SettingsUiState,
+    pub palette: PaletteState,
 
     pub layout_cache: LayoutCache,
     pub window_w: f32,
@@ -104,23 +181,13 @@ pub struct AppState {
     pub char_width_ratio: f32,
 
     pub caret_visible: bool,
-    pub block_glyph_ready_at: Option<f64>,
-    pub next_blink_at: Option<f64>,
-    pub next_tick_at: Option<f64>,
-    pub fail_restart_at: Option<f64>,
     pub clear_confirming: bool,
-    pub clear_reset_at: Option<f64>,
-    pub reset_confirming: bool,
-    pub reset_reset_at: Option<f64>,
     pub toast: Option<ToastState>,
-    pub toast_clear_at: Option<f64>,
-    pub pending_geometry_save_at: Option<f64>,
+    pub timers: TimerDeadlines,
 
     pub last_result_is_pb: bool,
     pub last_result_pb_ref: f64,
-    pub result_action_hover: Option<&'static str>,
-    pub chart_hover: Option<usize>,
-    pub heatmap_hover: Option<usize>,
+    pub hover: HoverState,
 
     pub history_filter: &'static str,
     pub history_limit: usize,
@@ -128,14 +195,7 @@ pub struct AppState {
     pub stats_error: Option<String>,
 
     pub changelog_open: bool,
-    pub update_status: updater::UpdateStatus,
-    pub update_check_started_at: Option<f64>,
-    pub update_feedback_clear_at: Option<f64>,
-    pub update_pending_status: Option<updater::UpdateStatus>,
-    pub update_dismissed: bool,
-    pub update_install_state: updater::UpdateInstallState,
-    pub update_install_slot: updater::UpdateInstallSlot,
-    pub update_slot: updater::UpdateSlot,
+    pub updater: UpdaterState,
     pub fonts_slot: fonts::FontListSlot,
     pub waker: Option<rune::Waker>,
 }
@@ -207,49 +267,26 @@ impl AppState {
             commands: build_commands(&system_fonts),
             page: Page::Typing,
             stats_origin: Page::Typing,
-            settings_origin: Page::Typing,
-            settings_query: TextEdit::new(""),
-            settings_category: "general",
-            settings_dropdown: None,
-            palette_open: false,
-            palette_query: TextEdit::new(""),
-            palette_last_query: String::new(),
-            palette_selected: 0,
+            settings_ui: SettingsUiState::default(),
+            palette: PaletteState::default(),
             layout_cache: LayoutCache::default(),
             window_w,
             system_fonts,
             active_family,
             char_width_ratio,
             caret_visible: true,
-            block_glyph_ready_at: None,
-            next_blink_at: None,
-            next_tick_at: None,
-            fail_restart_at: None,
             clear_confirming: false,
-            clear_reset_at: None,
-            reset_confirming: false,
-            reset_reset_at: None,
             toast: startup_toast,
-            toast_clear_at: None,
-            pending_geometry_save_at: None,
+            timers: TimerDeadlines::default(),
             last_result_is_pb: false,
             last_result_pb_ref: 0.0,
-            result_action_hover: None,
-            chart_hover: None,
-            heatmap_hover: None,
+            hover: HoverState::default(),
             history_filter: "all",
             history_limit: 25,
             stats_snapshot: StatsSnapshot::default(),
             stats_error: None,
             changelog_open,
-            update_status: updater::UpdateStatus::Idle,
-            update_check_started_at: None,
-            update_feedback_clear_at: None,
-            update_pending_status: None,
-            update_dismissed: false,
-            update_install_state: updater::UpdateInstallState::Idle,
-            update_install_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            update_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            updater: UpdaterState::default(),
             fonts_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             waker: None,
         };
@@ -281,7 +318,7 @@ impl AppState {
         if let Err(err) = self.config.save() {
             eprintln!("pace: {err}");
             self.toast = Some(ToastState::error(err));
-            self.toast_clear_at = None;
+            self.timers.toast_clear_at = None;
         }
     }
 
@@ -327,13 +364,13 @@ impl AppState {
     fn set_toast(&mut self, msg: String, kind: ToastKind, tx: &mut Tx) {
         self.toast = Some(ToastState { message: msg, kind });
         let due = tx.clock() + 4.0;
-        self.toast_clear_at = Some(due);
+        self.timers.toast_clear_at = Some(due);
         tx.wake_at(due);
     }
 
     pub fn dismiss_toast(&mut self) {
         self.toast = None;
-        self.toast_clear_at = None;
+        self.timers.toast_clear_at = None;
     }
 
     pub fn set_show_changelog(&mut self, show: bool) {
@@ -356,54 +393,57 @@ impl AppState {
     }
 
     pub fn check_updates_now(&mut self) {
-        if self.update_status == updater::UpdateStatus::Checking
+        if self.updater.status == updater::UpdateStatus::Checking
             || matches!(
-                self.update_install_state,
+                self.updater.install_state,
                 updater::UpdateInstallState::Updating | updater::UpdateInstallState::Ready { .. }
             )
         {
             return;
         }
-        self.update_status = updater::UpdateStatus::Checking;
-        self.update_dismissed = false;
-        updater::spawn_update_check(std::sync::Arc::clone(&self.update_slot), self.waker.clone());
+        self.updater.status = updater::UpdateStatus::Checking;
+        self.updater.dismissed = false;
+        updater::spawn_update_check(
+            std::sync::Arc::clone(&self.updater.slot),
+            self.waker.clone(),
+        );
     }
 
     pub fn check_updates_manual(&mut self, tx: &mut Tx) {
-        if self.update_status == updater::UpdateStatus::Checking {
+        if self.updater.status == updater::UpdateStatus::Checking {
             return;
         }
         let now = tx.clock();
-        self.update_pending_status = None;
-        self.update_feedback_clear_at = None;
-        self.update_check_started_at = Some(now);
+        self.updater.pending_status = None;
+        self.updater.feedback_clear_at = None;
+        self.updater.check_started_at = Some(now);
         tx.wake_at(now + UPDATE_CHECK_MIN_SECS);
         self.check_updates_now();
         tx.animated();
     }
 
     pub fn dismiss_update_popup(&mut self, _tx: &mut Tx) {
-        self.update_dismissed = true;
-        self.update_feedback_clear_at = None;
+        self.updater.dismissed = true;
+        self.updater.feedback_clear_at = None;
     }
 
     pub fn start_self_update(&mut self, tx: &mut Tx) {
         if matches!(
-            self.update_install_state,
+            self.updater.install_state,
             updater::UpdateInstallState::Updating | updater::UpdateInstallState::Ready { .. }
         ) {
             return;
         }
         tx.animated();
-        self.update_install_state = updater::UpdateInstallState::Updating;
+        self.updater.install_state = updater::UpdateInstallState::Updating;
         updater::spawn_self_update(
-            std::sync::Arc::clone(&self.update_install_slot),
+            std::sync::Arc::clone(&self.updater.install_slot),
             self.waker.clone(),
         );
     }
 
     pub fn restart_after_update(&mut self, tx: &mut Tx) {
-        let exe_path = match &self.update_install_state {
+        let exe_path = match &self.updater.install_state {
             updater::UpdateInstallState::Ready { exe_path, .. } => exe_path.clone(),
             _ => return,
         };
@@ -428,71 +468,71 @@ impl AppState {
         {
             if next_line != prev_line {
                 let due = tx.clock() + 0.105;
-                self.block_glyph_ready_at = Some(due);
+                self.timers.block_glyph_ready_at = Some(due);
                 tx.wake_at(due);
             } else {
-                self.block_glyph_ready_at = None;
+                self.timers.block_glyph_ready_at = None;
             }
         } else {
-            self.block_glyph_ready_at = None;
+            self.timers.block_glyph_ready_at = None;
         }
     }
 
     pub fn sync_timers(&mut self, now: f64, tx: &mut Tx) {
         match self.engine.state {
-            EngineState::Idle if self.page == Page::Typing && !self.palette_open => {
-                let due = self.next_blink_at.unwrap_or(now + 0.53);
-                self.next_blink_at = Some(due);
-                self.next_tick_at = None;
-                self.fail_restart_at = None;
+            EngineState::Idle if self.page == Page::Typing && !self.palette.open => {
+                let due = self.timers.next_blink_at.unwrap_or(now + 0.53);
+                self.timers.next_blink_at = Some(due);
+                self.timers.next_tick_at = None;
+                self.timers.fail_restart_at = None;
                 tx.wake_at(due);
             }
-            EngineState::Running if self.page == Page::Typing && !self.palette_open => {
+            EngineState::Running if self.page == Page::Typing && !self.palette.open => {
                 self.caret_visible = true;
-                self.next_blink_at = None;
-                self.fail_restart_at = None;
+                self.timers.next_blink_at = None;
+                self.timers.fail_restart_at = None;
                 let delay = self.engine.next_timer_delay();
                 let due = now + delay.as_secs_f64();
-                self.next_tick_at = Some(due);
+                self.timers.next_tick_at = Some(due);
                 tx.wake_after(delay);
             }
             EngineState::Failed
-                if self.page == Page::Typing && !self.palette_open && !self.changelog_open =>
+                if self.page == Page::Typing && !self.palette.open && !self.changelog_open =>
             {
                 self.caret_visible = false;
-                self.next_blink_at = None;
-                self.next_tick_at = None;
-                if self.fail_restart_at.is_none() {
-                    self.fail_restart_at = Some(now + 1.5);
+                self.timers.next_blink_at = None;
+                self.timers.next_tick_at = None;
+                if self.timers.fail_restart_at.is_none() {
+                    self.timers.fail_restart_at = Some(now + 1.5);
                 }
-                if let Some(due) = self.fail_restart_at {
+                if let Some(due) = self.timers.fail_restart_at {
                     tx.wake_at(due);
                 }
             }
             _ => {
-                self.next_blink_at = None;
-                self.next_tick_at = None;
+                self.timers.next_blink_at = None;
+                self.timers.next_tick_at = None;
                 if self.engine.state != EngineState::Failed || self.page != Page::Typing {
-                    self.fail_restart_at = None;
+                    self.timers.fail_restart_at = None;
                 }
             }
         }
-        if let Some(due) = self.clear_reset_at {
+        if let Some(due) = self.timers.clear_reset_at {
             tx.wake_at(due);
         }
-        if let Some(due) = self.reset_reset_at {
+        if let Some(due) = self.timers.reset_reset_at {
             tx.wake_at(due);
         }
-        if let Some(due) = self.toast_clear_at {
+        if let Some(due) = self.timers.toast_clear_at {
             tx.wake_at(due);
         }
-        if let Some(due) = self.pending_geometry_save_at {
+        if let Some(due) = self.timers.pending_geometry_save_at {
             tx.wake_at(due);
         }
-        if let Some(due) = self.block_glyph_ready_at {
+        if let Some(due) = self.timers.block_glyph_ready_at {
             tx.wake_at(due);
         }
-        if let Some(started) = self.update_check_started_at {
+        if let Some(started) = self.updater.check_started_at {
             tx.wake_at(started + UPDATE_CHECK_MIN_SECS);
         }
     }
@@ -501,29 +541,29 @@ impl AppState {
         match self.engine.state {
             EngineState::Idle => {
                 self.caret_visible = true;
-                self.block_glyph_ready_at = None;
-                self.fail_restart_at = None;
-                self.next_blink_at = Some(tx.clock() + 0.53);
-                self.next_tick_at = None;
+                self.timers.block_glyph_ready_at = None;
+                self.timers.fail_restart_at = None;
+                self.timers.next_blink_at = Some(tx.clock() + 0.53);
+                self.timers.next_tick_at = None;
             }
             EngineState::Running => {
                 self.caret_visible = true;
-                self.next_blink_at = None;
-                self.fail_restart_at = None;
+                self.timers.next_blink_at = None;
+                self.timers.fail_restart_at = None;
             }
             EngineState::Failed => {
                 self.caret_visible = false;
-                self.block_glyph_ready_at = None;
-                self.next_blink_at = None;
-                self.next_tick_at = None;
-                self.fail_restart_at = Some(tx.clock() + 1.5);
+                self.timers.block_glyph_ready_at = None;
+                self.timers.next_blink_at = None;
+                self.timers.next_tick_at = None;
+                self.timers.fail_restart_at = Some(tx.clock() + 1.5);
             }
             EngineState::Completed => {
                 self.caret_visible = false;
-                self.block_glyph_ready_at = None;
-                self.next_blink_at = None;
-                self.next_tick_at = None;
-                self.fail_restart_at = None;
+                self.timers.block_glyph_ready_at = None;
+                self.timers.next_blink_at = None;
+                self.timers.next_tick_at = None;
+                self.timers.fail_restart_at = None;
                 self.show_results(tx);
                 tx.instant();
             }
@@ -548,8 +588,8 @@ impl AppState {
                 }
             }
         }
-        self.result_action_hover = None;
-        self.chart_hover = None;
+        self.hover.result_action = None;
+        self.hover.chart = None;
         self.page = Page::Results;
     }
 
@@ -598,7 +638,7 @@ impl AppState {
             self.engine.pause();
         }
         self.page = Page::Stats;
-        self.heatmap_hover = None;
+        self.hover.heatmap = None;
         if let Some(err) = self.refresh_stats_snapshot() {
             self.set_toast(err, ToastKind::Error, tx);
         }
@@ -616,10 +656,10 @@ impl AppState {
             };
             self.engine.reset(self.config.mode, limit);
             self.caret_visible = true;
-            self.block_glyph_ready_at = None;
-            self.fail_restart_at = None;
-            self.next_blink_at = None;
-            self.next_tick_at = None;
+            self.timers.block_glyph_ready_at = None;
+            self.timers.fail_restart_at = None;
+            self.timers.next_blink_at = None;
+            self.timers.next_tick_at = None;
             self.refresh_layout();
             self.sync_timers(tx.clock(), tx);
             tx.instant();
@@ -648,7 +688,7 @@ impl AppState {
         if self.page == Page::Settings {
             return;
         }
-        self.settings_origin = match self.page {
+        self.settings_ui.origin = match self.page {
             Page::Results => Page::Results,
             Page::Stats => Page::Stats,
             _ => Page::Typing,
@@ -656,12 +696,12 @@ impl AppState {
         if self.engine.state == EngineState::Running {
             self.engine.pause();
         }
-        self.fail_restart_at = None;
-        self.reset_confirming = false;
-        self.reset_reset_at = None;
-        self.settings_query.clear();
-        self.settings_category = "general";
-        self.settings_dropdown = None;
+        self.timers.fail_restart_at = None;
+        self.settings_ui.reset_confirming = false;
+        self.timers.reset_reset_at = None;
+        self.settings_ui.query.clear();
+        self.settings_ui.category = "general";
+        self.settings_ui.dropdown = None;
         self.page = Page::Settings;
         self.sync_timers(tx.clock(), tx);
         tx.scroll_to_instant("settings-scroll", 0.0, 0.0);
@@ -670,11 +710,11 @@ impl AppState {
     }
 
     pub fn close_settings(&mut self, tx: &mut Tx) {
-        self.reset_confirming = false;
-        self.reset_reset_at = None;
-        self.settings_query.clear();
-        self.settings_dropdown = None;
-        match self.settings_origin {
+        self.settings_ui.reset_confirming = false;
+        self.timers.reset_reset_at = None;
+        self.settings_ui.query.clear();
+        self.settings_ui.dropdown = None;
+        match self.settings_ui.origin {
             Page::Results => {
                 self.page = Page::Results;
                 self.sync_timers(tx.clock(), tx);
@@ -692,42 +732,42 @@ impl AppState {
                     self.engine.resume();
                 } else if self.engine.state == EngineState::Idle {
                     self.caret_visible = true;
-                    self.next_blink_at = Some(tx.clock() + 0.53);
+                    self.timers.next_blink_at = Some(tx.clock() + 0.53);
                 }
                 self.refresh_layout();
                 self.sync_timers(tx.clock(), tx);
             }
         }
-        self.settings_origin = Page::Typing;
+        self.settings_ui.origin = Page::Typing;
         tx.blur();
         tx.instant();
     }
 
     pub fn set_settings_category(&mut self, cat: &'static str, tx: &mut Tx) {
-        self.settings_category = cat;
-        self.settings_query.clear();
-        self.settings_dropdown = None;
+        self.settings_ui.category = cat;
+        self.settings_ui.query.clear();
+        self.settings_ui.dropdown = None;
         tx.scroll_to_instant("settings-scroll", 0.0, 0.0);
         tx.instant();
     }
 
     pub fn clear_settings_query(&mut self, tx: &mut Tx) {
-        self.settings_query.clear();
-        self.settings_dropdown = None;
+        self.settings_ui.query.clear();
+        self.settings_ui.dropdown = None;
         tx.focus("settings-query", false);
         tx.instant();
     }
 
     pub fn toggle_settings_dropdown(&mut self, id: &'static str) {
-        if self.settings_dropdown == Some(id) {
-            self.settings_dropdown = None;
+        if self.settings_ui.dropdown == Some(id) {
+            self.settings_ui.dropdown = None;
         } else {
-            self.settings_dropdown = Some(id);
+            self.settings_ui.dropdown = Some(id);
         }
     }
 
     pub fn close_settings_dropdown(&mut self) {
-        self.settings_dropdown = None;
+        self.settings_ui.dropdown = None;
     }
 
     pub fn toggle_settings(&mut self, tx: &mut Tx) {
@@ -740,15 +780,15 @@ impl AppState {
 
     pub fn click_reset_settings(&mut self, tx: &mut Tx) {
         tx.instant();
-        if !self.reset_confirming {
-            self.reset_confirming = true;
+        if !self.settings_ui.reset_confirming {
+            self.settings_ui.reset_confirming = true;
             let due = tx.clock() + 3.0;
-            self.reset_reset_at = Some(due);
+            self.timers.reset_reset_at = Some(due);
             tx.wake_at(due);
             return;
         }
-        self.reset_confirming = false;
-        self.reset_reset_at = None;
+        self.settings_ui.reset_confirming = false;
+        self.timers.reset_reset_at = None;
         let path = self.config.path.clone();
         let win_w = self.config.window_width;
         let win_h = self.config.window_height;
@@ -809,11 +849,11 @@ impl AppState {
         if !self.clear_confirming {
             self.clear_confirming = true;
             let due = tx.clock() + 3.0;
-            self.clear_reset_at = Some(due);
+            self.timers.clear_reset_at = Some(due);
             tx.wake_at(due);
         } else {
             self.clear_confirming = false;
-            self.clear_reset_at = None;
+            self.timers.clear_reset_at = None;
             match self.stats.clear_history() {
                 Ok(()) => {
                     if let Some(err) = self.refresh_stats_snapshot() {
@@ -831,35 +871,35 @@ impl AppState {
     }
 
     pub fn open_palette(&mut self, tx: &mut Tx) {
-        if self.palette_open {
+        if self.palette.open {
             return;
         }
         if self.page == Page::Typing && self.engine.state == EngineState::Running {
             self.engine.pause();
         }
-        self.palette_open = true;
-        self.palette_query.clear();
-        self.palette_last_query.clear();
-        self.palette_selected = 0;
+        self.palette.open = true;
+        self.palette.query.clear();
+        self.palette.last_query.clear();
+        self.palette.selected = 0;
         self.sync_timers(tx.clock(), tx);
         tx.focus("palette-query", false);
         tx.instant();
     }
 
     pub fn close_palette(&mut self, tx: &mut Tx) {
-        if !self.palette_open {
+        if !self.palette.open {
             return;
         }
-        self.palette_open = false;
-        self.palette_query.clear();
-        self.palette_last_query.clear();
-        self.palette_selected = 0;
+        self.palette.open = false;
+        self.palette.query.clear();
+        self.palette.last_query.clear();
+        self.palette.selected = 0;
         if self.page == Page::Typing {
             if self.engine.state == EngineState::Running {
                 self.engine.resume();
             } else if self.engine.state == EngineState::Idle {
                 self.caret_visible = true;
-                self.next_blink_at = Some(tx.clock() + 0.53);
+                self.timers.next_blink_at = Some(tx.clock() + 0.53);
             }
         }
         tx.blur();
@@ -1101,17 +1141,17 @@ const UPDATE_CHECK_MIN_SECS: f64 = 0.70;
 const UPDATE_FEEDBACK_SECS: f64 = 2.5;
 
 fn apply_update_status(s: &mut AppState, status: updater::UpdateStatus, now: f64, tx: &mut Tx) {
-    let was_manual = s.update_check_started_at.is_some();
-    s.update_check_started_at = None;
-    s.update_pending_status = None;
+    let was_manual = s.updater.check_started_at.is_some();
+    s.updater.check_started_at = None;
+    s.updater.pending_status = None;
     if was_manual && !matches!(status, updater::UpdateStatus::Available(_)) {
         let due = now + UPDATE_FEEDBACK_SECS;
-        s.update_feedback_clear_at = Some(due);
+        s.updater.feedback_clear_at = Some(due);
         tx.wake_at(due);
     } else {
-        s.update_feedback_clear_at = None;
+        s.updater.feedback_clear_at = None;
     }
-    s.update_status = status;
+    s.updater.status = status;
     tx.animated();
 }
 
@@ -1130,15 +1170,16 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
 
     let new_update = s
-        .update_slot
+        .updater
+        .slot
         .try_lock()
         .ok()
         .and_then(|mut slot| slot.take());
     if let Some(status) = new_update {
-        if let Some(started) = s.update_check_started_at
+        if let Some(started) = s.updater.check_started_at
             && now < started + UPDATE_CHECK_MIN_SECS
         {
-            s.update_pending_status = Some(status);
+            s.updater.pending_status = Some(status);
             tx.wake_at(started + UPDATE_CHECK_MIN_SECS);
         } else {
             apply_update_status(s, status, now, tx);
@@ -1146,16 +1187,17 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         }
     }
 
-    if let Some(started) = s.update_check_started_at
+    if let Some(started) = s.updater.check_started_at
         && now >= started + UPDATE_CHECK_MIN_SECS
-        && let Some(status) = s.update_pending_status.take()
+        && let Some(status) = s.updater.pending_status.take()
     {
         apply_update_status(s, status, now, tx);
         changed = true;
     }
 
     let install_update = s
-        .update_install_slot
+        .updater
+        .install_slot
         .try_lock()
         .ok()
         .and_then(|mut slot| slot.take());
@@ -1163,71 +1205,71 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         if let updater::UpdateInstallState::Failed(ref err) = state {
             s.set_toast(format!("Update failed: {err}"), ToastKind::Error, tx);
         }
-        s.update_install_state = state;
+        s.updater.install_state = state;
         tx.animated();
         changed = true;
     }
 
-    if let Some(due) = s.block_glyph_ready_at
+    if let Some(due) = s.timers.block_glyph_ready_at
         && now >= due
     {
-        s.block_glyph_ready_at = None;
+        s.timers.block_glyph_ready_at = None;
         changed = true;
     }
 
-    if let Some(due) = s.clear_reset_at
+    if let Some(due) = s.timers.clear_reset_at
         && now >= due
     {
         s.clear_confirming = false;
-        s.clear_reset_at = None;
+        s.timers.clear_reset_at = None;
         changed = true;
     }
 
-    if let Some(due) = s.reset_reset_at
+    if let Some(due) = s.timers.reset_reset_at
         && now >= due
     {
-        s.reset_confirming = false;
-        s.reset_reset_at = None;
+        s.settings_ui.reset_confirming = false;
+        s.timers.reset_reset_at = None;
         changed = true;
     }
 
-    if expire_toast_at(&mut s.toast, &mut s.toast_clear_at, now) {
+    if expire_toast_at(&mut s.toast, &mut s.timers.toast_clear_at, now) {
         changed = true;
     }
 
-    if let Some(due) = s.update_feedback_clear_at
+    if let Some(due) = s.updater.feedback_clear_at
         && now >= due
     {
-        s.update_feedback_clear_at = None;
+        s.updater.feedback_clear_at = None;
         tx.animated();
         changed = true;
     }
 
-    if let Some(due) = s.pending_geometry_save_at
+    if let Some(due) = s.timers.pending_geometry_save_at
         && now >= due
     {
-        s.pending_geometry_save_at = None;
+        s.timers.pending_geometry_save_at = None;
         s.save_config();
     }
 
-    if let Some(due) = s.fail_restart_at
+    if let Some(due) = s.timers.fail_restart_at
         && now >= due
         && s.engine.state == EngineState::Failed
         && s.page == Page::Typing
-        && !s.palette_open
+        && !s.palette.open
         && !s.changelog_open
     {
-        s.fail_restart_at = None;
+        s.timers.fail_restart_at = None;
         s.restart_test(tx);
         return true;
     }
 
-    if s.page == Page::Typing && !s.palette_open {
+    if s.page == Page::Typing && !s.palette.open {
         if s.engine.state == EngineState::Idle {
-            if let Some(due) = s.next_blink_at {
+            if let Some(due) = s.timers.next_blink_at {
                 if now >= due {
                     s.caret_visible = !s.caret_visible;
-                    s.next_blink_at = Some(now + 0.53);
+                    s.timers.next_blink_at = Some(now + 0.53);
                     tx.wake_after(Duration::from_millis(530));
                     changed = true;
                 } else {
@@ -1235,7 +1277,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
                 }
             } else {
                 let due = now + 0.53;
-                s.next_blink_at = Some(due);
+                s.timers.next_blink_at = Some(due);
                 tx.wake_at(due);
             }
         } else if s.engine.state == EngineState::Running {
@@ -1246,7 +1288,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
             }
             s.refresh_layout();
             let delay = s.engine.next_timer_delay();
-            s.next_tick_at = Some(now + delay.as_secs_f64());
+            s.timers.next_tick_at = Some(now + delay.as_secs_f64());
             tx.wake_after(delay);
             changed = true;
         }
@@ -1260,17 +1302,17 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
-    if ev.key == Key::Tab && ev.mods.shift && !s.palette_open {
+    if ev.key == Key::Tab && ev.mods.shift && !s.palette.open {
         s.next_theme();
         return true;
     }
 
     let is_tab_toggle = ev.key == Key::Tab && !ev.mods.ctrl && !ev.mods.shift;
     let is_cmd_k = ev.is_command('k');
-    if (is_tab_toggle && (s.palette_open || (s.page != Page::Settings && !s.changelog_open)))
-        || (is_cmd_k && (s.palette_open || !s.changelog_open))
+    if (is_tab_toggle && (s.palette.open || (s.page != Page::Settings && !s.changelog_open)))
+        || (is_cmd_k && (s.palette.open || !s.changelog_open))
     {
-        if s.palette_open {
+        if s.palette.open {
             s.close_palette(tx);
         } else {
             s.open_palette(tx);
@@ -1278,7 +1320,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
-    if s.palette_open {
+    if s.palette.open {
         if ev.key == Key::Escape {
             s.close_palette(tx);
             return true;
@@ -1294,7 +1336,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
-    if ev.is_command(',') && !s.palette_open {
+    if ev.is_command(',') && !s.palette.open {
         s.toggle_settings(tx);
         return true;
     }
@@ -1319,9 +1361,9 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     if s.page == Page::Settings {
         if ev.key == Key::Escape {
-            if s.settings_dropdown.is_some() {
+            if s.settings_ui.dropdown.is_some() {
                 s.close_settings_dropdown();
-            } else if !s.settings_query.text.is_empty() {
+            } else if !s.settings_ui.query.text.is_empty() {
                 s.clear_settings_query(tx);
             } else {
                 s.close_settings(tx);
@@ -1499,9 +1541,9 @@ fn scene_stats(s: &mut AppState) {
 }
 
 fn scene_palette(s: &mut AppState) {
-    s.palette_open = true;
-    s.palette_query.insert("theme");
-    s.palette_selected = 0;
+    s.palette.open = true;
+    s.palette.query.insert("theme");
+    s.palette.selected = 0;
 }
 
 fn scene_settings(s: &mut AppState) {
@@ -1509,7 +1551,7 @@ fn scene_settings(s: &mut AppState) {
 }
 
 fn scene_settings_about(s: &mut AppState) {
-    s.settings_category = "about";
+    s.settings_ui.category = "about";
     s.page = Page::Settings;
 }
 
@@ -1518,12 +1560,12 @@ fn scene_changelog(s: &mut AppState) {
 }
 
 fn scene_update_popup(s: &mut AppState) {
-    s.update_status = updater::UpdateStatus::Available(updater::ReleaseInfo {
+    s.updater.status = updater::UpdateStatus::Available(updater::ReleaseInfo {
         version: "0.2.0".to_owned(),
         tag: "v0.2.0".to_owned(),
         html_url: "https://github.com/fahadshahbaz/pace/releases/tag/v0.2.0".to_owned(),
     });
-    s.update_dismissed = false;
+    s.updater.dismissed = false;
 }
 
 fn print_help() {
@@ -1579,7 +1621,7 @@ fn on_window_geometry(s: &mut AppState, geo: rune::WindowGeometry, tx: &mut Tx) 
 
     if cfg_changed {
         let due = tx.clock() + 0.6;
-        s.pending_geometry_save_at = Some(due);
+        s.timers.pending_geometry_save_at = Some(due);
         tx.wake_at(due);
     }
 

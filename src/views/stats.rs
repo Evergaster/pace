@@ -733,7 +733,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .child(heatmap_view(
             &snap.activity,
             snap.period_tests,
-            s.heatmap_hover,
+            s.hover.heatmap,
             content_w,
             font,
             theme,

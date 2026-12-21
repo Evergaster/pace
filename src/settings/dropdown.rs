@@ -139,7 +139,7 @@ pub(super) fn build_dropdown_menu(
                     items
                         .into_iter()
                         .map(|(id, lbl)| {
-                            let active = s.settings_category == id;
+                            let active = s.settings_ui.category == id;
                             dropdown_option(
                                 format!("dd-opt-nav-{id}"),
                                 None,

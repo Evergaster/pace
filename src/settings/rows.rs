@@ -22,7 +22,7 @@ pub(super) struct TabViewCtx<'a> {
 
 impl<'a> TabViewCtx<'a> {
     fn dd_open(&self, id: &str) -> bool {
-        self.s.settings_dropdown == Some(id)
+        self.s.settings_ui.dropdown == Some(id)
     }
 
     pub(super) fn caret_row(&self) -> El {

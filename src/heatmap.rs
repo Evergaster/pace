@@ -143,20 +143,20 @@ pub fn heatmap_view(
             let avail_w = (ev.w - LEFT_M - RIGHT_M).max(520.0);
             let step = avail_w / 52.0;
             if ev.x < LEFT_M || ev.y < TOP_M {
-                s.heatmap_hover = None;
+                s.hover.heatmap = None;
                 return;
             }
             let w = ((ev.x - LEFT_M) / step) as usize;
             let r = ((ev.y - TOP_M) / step) as usize;
             if w < 52 && r < 7 {
-                s.heatmap_hover = Some(w * 7 + r);
+                s.hover.heatmap = Some(w * 7 + r);
             } else {
-                s.heatmap_hover = None;
+                s.hover.heatmap = None;
             }
         })
         .on_hover_change(|s: &mut AppState, hovering, _tx| {
             if !hovering {
-                s.heatmap_hover = None;
+                s.hover.heatmap = None;
             }
         });
 
