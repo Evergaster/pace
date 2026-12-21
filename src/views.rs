@@ -919,12 +919,12 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .w_full()
         .fill(theme.bg)
         .items_center()
-        .pt(40.0)
         .transition(Transition::none())
+        .child(spacer())
         .child(
             col()
                 .w(arena_w)
-                .gap(60.0)
+                .gap(18.0)
                 .items_center()
                 .child(hud_row)
                 .child(canvas),
