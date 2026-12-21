@@ -5,6 +5,7 @@ use rune::{
 use crate::icons;
 
 pub const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
+pub const SONNER_EASE: Easing = Easing::cubic(0.25, 0.1, 0.25, 1.0);
 
 pub const PRESS_SCALE: f32 = 0.985;
 pub const PRESS_IN_SECS: f32 = 0.06;
@@ -15,6 +16,7 @@ pub const BLINK_FADE_SECS: f32 = 0.10;
 pub const FOCUS_FADE_OUT_SECS: f32 = 0.11;
 pub const FOCUS_FADE_IN_SECS: f32 = 0.20;
 pub const STATUS_FADE_SECS: f32 = 0.12;
+pub const TOAST_MORPH_SECS: f32 = 0.28;
 
 pub const CARET_SPRING: Spring = Spring::new(0.115, 0.0);
 pub const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
@@ -23,8 +25,9 @@ pub const DROPDOWN_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.16, 0.0), Spring::new(0.10, 0.0));
 pub const MODAL_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.24, 0.0), Spring::new(0.15, 0.0));
+/// Sonner-inspired toast motion: calm rise from below, slightly faster exit, zero bounce.
 pub const TOAST_SPRINGS: SpringPair =
-    SpringPair::new(Spring::new(0.22, 0.0), Spring::new(0.14, 0.0));
+    SpringPair::new(Spring::new(0.36, 0.0), Spring::new(0.22, 0.0));
 pub const PB_CROWN_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.24, 0.18), Spring::new(0.12, 0.0));
 pub const STATUS_SPRINGS: SpringPair =

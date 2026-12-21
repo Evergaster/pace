@@ -1,8 +1,7 @@
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Anim, ChromeInsets, Color, Cursor, Curve, El, Icon, LoopSpec, MotionBlur, MotionIntent,
-    ScrollSpec, Shadow, Span, SystemMaterial, Transition, Tx, col, el, icon, rich, row, spacer,
-    text,
+    Anim, ChromeInsets, Color, Cursor, Curve, Edge, El, Icon, MotionBlur, MotionIntent, ScrollSpec,
+    Shadow, Span, SystemMaterial, Transition, Tx, Vec2, col, el, icon, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -17,7 +16,8 @@ use crate::heatmap::heatmap_view;
 use crate::icons;
 use crate::motion::{
     self, BLINK_FADE_SECS, CARET_SPRING, EASE_OUT, FOCUS_FADE_IN_SECS, FOCUS_FADE_OUT_SECS,
-    MODAL_SPRINGS, PB_CROWN_SPRINGS, SCROLL_SPRING, TOAST_SPRINGS, ToggleColors, tactile,
+    MODAL_SPRINGS, PB_CROWN_SPRINGS, SCROLL_SPRING, SONNER_EASE, STATUS_SPRINGS, TOAST_MORPH_SECS,
+    TOAST_SPRINGS, ToggleColors, tactile,
 };
 use crate::stats::format_local_short;
 use crate::theme::Theme;
@@ -346,14 +346,29 @@ pub fn app_view(
     }
 
     let typing_active = s.page == Page::Typing && s.engine.state == EngineState::Running;
-    if !s.palette_open
-        && !s.changelog_open
-        && !typing_active
-        && !s.update_dismissed
-        && let crate::updater::UpdateStatus::Available(info) = &s.update_status
-    {
-        root = root.child(update_toast(s, info, t));
-    }
+    let on_about = s.page == Page::Settings
+        && s.settings_category == "about"
+        && s.settings_query.text.trim().is_empty();
+    let pill = if !s.palette_open && !s.changelog_open && !typing_active && !s.update_dismissed {
+        match &s.update_status {
+            crate::updater::UpdateStatus::Available(info) => Some(update_toast(s, info, t)),
+            crate::updater::UpdateStatus::Checking
+                if !on_about && s.update_check_started_at.is_some() =>
+            {
+                Some(update_check_toast(s, t))
+            }
+            crate::updater::UpdateStatus::UpToDate
+            | crate::updater::UpdateStatus::Unavailable(_)
+                if !on_about && s.update_feedback_clear_at.is_some() =>
+            {
+                Some(update_check_toast(s, t))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    root = root.child(bottom_pill_host(s, pill));
 
     if s.palette_open {
         root = root.child(crate::palette::palette_view(s));
@@ -525,87 +540,197 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
         .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx))
 }
 
+fn bottom_pill_host(s: &AppState, pill: Option<El>) -> El {
+    let bottom = match s.page {
+        Page::Typing | Page::Results if s.config.show_keytips => 90.0,
+        Page::Typing | Page::Results => 36.0,
+        Page::Stats | Page::Settings => 18.0,
+    };
+    let mut host = row()
+        .key("update-pill-host")
+        .pin(Some(0.0), None, Some(0.0), Some(bottom))
+        .justify_center()
+        .items_center();
+    if let Some(pill) = pill {
+        host = host.child(pill);
+    }
+    host
+}
+
+fn pill_shell(
+    state_key: &'static str,
+    has_action: bool,
+    dismissible: bool,
+    content: El,
+    theme: &Theme,
+) -> El {
+    let sonner_enter_exit = Transition::move_edge(Edge::Bottom)
+        .combined(Transition::opacity())
+        .combined(Transition::scale_anchor(0.95, Vec2::new(0.5, 1.0)))
+        .springs(TOAST_SPRINGS);
+
+    let mut pill = row()
+        .key("update-pill")
+        .h(36.0)
+        .pl(14.0)
+        .pr(if has_action { 6.0 } else { 14.0 })
+        .radius(18.0)
+        .items_center()
+        .justify_center()
+        .origin(0.5, 1.0)
+        .fill(theme.card_bg.alpha(0.84))
+        .box_shadow(modal_ring(theme.text.alpha(0.12)))
+        .animated_changes()
+        .frame_motion(Curve::tween(TOAST_MORPH_SECS, SONNER_EASE))
+        .transition(sonner_enter_exit)
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
+        .child(
+            row()
+                .key(state_key)
+                .gap(10.0)
+                .items_center()
+                .frame_motion(Anim::INSTANT)
+                .animated_changes()
+                .transition(Transition::opacity().springs(STATUS_SPRINGS))
+                .child(content),
+        );
+
+    if dismissible {
+        pill = pill
+            .role("button")
+            .label_static("Dismiss update notification")
+            .cursor(Cursor::Pointer)
+            .hover_fill(theme.card_bg.alpha(0.94))
+            .on_press(|s: &mut AppState, tx: &mut Tx| s.dismiss_update_popup(tx));
+    }
+
+    pill
+}
+
+fn update_check_toast(s: &AppState, theme: &Theme) -> El {
+    use crate::updater::UpdateStatus;
+
+    let font = s.active_family;
+    let (state_key, spinner, label, label_color) = match &s.update_status {
+        UpdateStatus::Checking => (
+            "pill-state-checking",
+            Some(motion::spinner(
+                "update-check-spinner",
+                "Checking for updates",
+                14.0,
+                theme.accent,
+            )),
+            "Checking for updates...".to_owned(),
+            theme.text,
+        ),
+        UpdateStatus::UpToDate => (
+            "pill-state-uptodate",
+            None,
+            format!("Up to date · v{}", env!("CARGO_PKG_VERSION")),
+            theme.text,
+        ),
+        UpdateStatus::Unavailable(_) => (
+            "pill-state-check-failed",
+            None,
+            "Update check failed".to_owned(),
+            theme.error,
+        ),
+        UpdateStatus::Idle | UpdateStatus::Available(_) => {
+            return el().key("update-check-toast-empty");
+        }
+    };
+
+    let mut inner = row().gap(8.0).items_center();
+    if let Some(sp) = spinner {
+        inner = inner.child(sp);
+    }
+    inner = inner.child(
+        text(label)
+            .font(fonts::style(font, 11.5, 500.0).lh(16.0))
+            .color(label_color)
+            .nowrap(),
+    );
+
+    pill_shell(state_key, false, true, inner, theme)
+}
+
 fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme) -> El {
     use crate::updater::UpdateInstallState;
 
     let font = s.active_family;
-    let release_url = info.html_url.clone();
     let install_state = &s.update_install_state;
     let is_updating = matches!(install_state, UpdateInstallState::Updating);
     let is_ready = matches!(install_state, UpdateInstallState::Ready { .. });
     let is_failed = matches!(install_state, UpdateInstallState::Failed(_));
 
-    let heading = match install_state {
-        UpdateInstallState::Idle => format!("v{} available", info.version),
-        UpdateInstallState::Updating => format!("Updating to v{}...", info.version),
-        UpdateInstallState::Ready { version, .. } => format!("v{version} installed"),
-        UpdateInstallState::Failed(_) => "Update failed".to_owned(),
+    let (state_key, heading, label_color) = match install_state {
+        UpdateInstallState::Idle => (
+            "pill-state-available",
+            format!("v{} available", info.version),
+            theme.text,
+        ),
+        UpdateInstallState::Updating => (
+            "pill-state-updating",
+            format!("Updating to v{}...", info.version),
+            theme.text,
+        ),
+        UpdateInstallState::Ready { version, .. } => {
+            ("pill-state-ready", format!("v{version} ready"), theme.text)
+        }
+        UpdateInstallState::Failed(_) => {
+            ("pill-state-failed", "Update failed".to_owned(), theme.error)
+        }
     };
 
-    let dot_color = if is_failed { theme.error } else { theme.accent };
+    let mut inner = row().gap(8.0).items_center();
+    if is_updating {
+        inner = inner.child(motion::spinner(
+            "update-toast-spinner",
+            "Installing update",
+            14.0,
+            theme.accent,
+        ));
+    }
+    inner = inner.child(
+        text(heading)
+            .font(fonts::style(font, 11.5, 500.0).lh(16.0))
+            .color(label_color)
+            .nowrap(),
+    );
 
-    let action_base = row()
-        .key("update-toast-action")
-        .px(10.0)
-        .h(28.0)
-        .radius(6.0)
-        .center()
-        .role("button")
-        .aria_disabled(is_updating)
-        .fill(if is_failed {
-            theme.error.alpha(0.20)
-        } else if is_updating {
-            theme.accent.alpha(0.80)
-        } else {
-            theme.accent
-        })
-        .transition(Transition::none());
-
-    let action_btn = if is_updating {
-        let spinner = el()
-            .key("update-toast-spinner")
-            .role("progressbar")
-            .label_static("Installing update")
-            .size(12.0, 12.0)
-            .child(
-                icon(&icons::LOADER_RING, 12.0)
-                    .absolute(0.0, 0.0)
-                    .color(theme.accent_fg)
-                    .opacity(0.30),
-            )
-            .child(
-                icon(&icons::LOADER_ARC, 12.0)
-                    .absolute(0.0, 0.0)
-                    .color(theme.accent_fg)
-                    .looping(LoopSpec::rotation(0.85).essential(true)),
-            );
-        action_base.cursor(Cursor::Default).child(
-            row().gap(7.0).items_center().child(spinner).child(
-                text("Updating...")
-                    .font(fonts::style(font, 11.5, 600.0))
-                    .color(theme.accent_fg)
-                    .nowrap(),
-            ),
-        )
-    } else {
-        let label = if is_ready {
+    let mut content = row().gap(10.0).items_center().child(inner);
+    if !is_updating {
+        let action_label = if is_ready {
             "Restart"
         } else if is_failed {
             "Retry"
         } else {
-            "Update now"
+            "Update"
         };
-        tactile(
-            action_base
+        let action_btn = tactile(
+            row()
+                .key("update-toast-action")
+                .h(24.0)
+                .px(10.0)
+                .radius(12.0)
+                .center()
+                .role("button")
                 .cursor(Cursor::Pointer)
+                .fill(if is_failed {
+                    theme.error.alpha(0.20)
+                } else {
+                    theme.accent
+                })
                 .hover_fill(if is_failed {
                     theme.error.alpha(0.28)
                 } else {
                     theme.accent.alpha(0.88)
                 })
+                .transition(Transition::none())
                 .child(
-                    text(label)
-                        .font(fonts::style(font, 11.5, 600.0))
+                    text(action_label)
+                        .font(fonts::style(font, 11.0, 600.0))
                         .color(if is_failed {
                             theme.error
                         } else {
@@ -620,97 +745,11 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                         s.start_self_update(tx);
                     }
                 }),
-        )
-    };
+        );
+        content = content.child(action_btn);
+    }
 
-    col()
-        .key("update-toast")
-        .pin(None, None, Some(20.0), Some(56.0))
-        .w(272.0)
-        .px(12.0)
-        .py(12.0)
-        .gap(10.0)
-        .radius(10.0)
-        .fill(theme.card_bg)
-        .box_shadow(modal_ring(theme.border))
-        .box_shadow(Shadow {
-            y: 8.0,
-            blur: 24.0,
-            color: Color::BLACK.alpha(0.35),
-            ..Shadow::default()
-        })
-        .animated_changes()
-        .transition(
-            Transition::offset(0.0, 8.0)
-                .combined(Transition::opacity())
-                .springs(TOAST_SPRINGS),
-        )
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .child(
-                    row()
-                        .gap(8.0)
-                        .items_center()
-                        .child(el().w(7.0).h(7.0).radius(3.5).fill(dot_color))
-                        .child(
-                            text(heading)
-                                .font(fonts::style(font, 12.0, 600.0).lh(16.0))
-                                .color(theme.text),
-                        ),
-                )
-                .child(
-                    el().key("update-toast-close")
-                        .size(22.0, 22.0)
-                        .radius(11.0)
-                        .center()
-                        .role("button")
-                        .label_static("Dismiss update notification")
-                        .cursor(Cursor::Pointer)
-                        .fill(Color::TRANSPARENT)
-                        .hover_fill(theme.card_hover_bg)
-                        .hover_group_pointer()
-                        .transition(Transition::none())
-                        .child(
-                            icon(&icons::WINDOW_CLOSE, 12.0)
-                                .color(theme.text_muted)
-                                .group_color(theme.text),
-                        )
-                        .on_press(|s: &mut AppState, tx: &mut Tx| s.dismiss_update_popup(tx)),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .items_center()
-                .justify_between()
-                .child(action_btn)
-                .child(tactile(
-                    el().key("update-toast-notes")
-                        .px(8.0)
-                        .h(28.0)
-                        .radius(6.0)
-                        .center()
-                        .cursor(Cursor::Pointer)
-                        .fill(Color::TRANSPARENT)
-                        .hover_fill(theme.card_hover_bg)
-                        .hover_group_pointer()
-                        .transition(Transition::none())
-                        .child(
-                            text("notes")
-                                .font(fonts::style(font, 11.0, 500.0))
-                                .color(theme.text_muted)
-                                .group_color(theme.text)
-                                .nowrap(),
-                        )
-                        .on_press(move |_: &mut AppState, _tx: &mut Tx| {
-                            crate::updater::open_url(&release_url);
-                        }),
-                )),
-        )
+    pill_shell(state_key, !is_updating, !is_updating, content, theme)
 }
 
 fn mode_button(

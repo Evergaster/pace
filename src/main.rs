@@ -85,6 +85,7 @@ pub struct AppState {
     pub changelog_open: bool,
     pub update_status: updater::UpdateStatus,
     pub update_check_started_at: Option<f64>,
+    pub update_feedback_clear_at: Option<f64>,
     pub update_pending_status: Option<updater::UpdateStatus>,
     pub update_dismissed: bool,
     pub update_install_state: updater::UpdateInstallState,
@@ -176,6 +177,7 @@ impl AppState {
             changelog_open,
             update_status: updater::UpdateStatus::Idle,
             update_check_started_at: None,
+            update_feedback_clear_at: None,
             update_pending_status: None,
             update_dismissed: false,
             update_install_state: updater::UpdateInstallState::Idle,
@@ -272,14 +274,16 @@ impl AppState {
         }
         let now = tx.clock();
         self.update_pending_status = None;
+        self.update_feedback_clear_at = None;
         self.update_check_started_at = Some(now);
         tx.wake_at(now + UPDATE_CHECK_MIN_SECS);
         self.check_updates_now();
-        tx.instant();
+        tx.animated();
     }
 
     pub fn dismiss_update_popup(&mut self, _tx: &mut Tx) {
         self.update_dismissed = true;
+        self.update_feedback_clear_at = None;
     }
 
     pub fn start_self_update(&mut self, tx: &mut Tx) {
@@ -289,7 +293,7 @@ impl AppState {
         ) {
             return;
         }
-        tx.instant();
+        tx.animated();
         self.update_install_state = updater::UpdateInstallState::Updating;
         updater::spawn_self_update(
             std::sync::Arc::clone(&self.update_install_slot),
@@ -946,22 +950,39 @@ fn setup(s: &mut AppState, waker: rune::Waker) {
 }
 
 const UPDATE_CHECK_MIN_SECS: f64 = 0.70;
+const UPDATE_FEEDBACK_SECS: f64 = 2.5;
+
+fn apply_update_status(s: &mut AppState, status: updater::UpdateStatus, now: f64, tx: &mut Tx) {
+    let was_manual = s.update_check_started_at.is_some();
+    s.update_check_started_at = None;
+    s.update_pending_status = None;
+    if was_manual && !matches!(status, updater::UpdateStatus::Available(_)) {
+        let due = now + UPDATE_FEEDBACK_SECS;
+        s.update_feedback_clear_at = Some(due);
+        tx.wake_at(due);
+    } else {
+        s.update_feedback_clear_at = None;
+    }
+    s.update_status = status;
+    tx.animated();
+}
 
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
 
-    if let Ok(mut slot) = s.update_slot.try_lock()
-        && let Some(status) = slot.take()
-    {
+    let new_update = s
+        .update_slot
+        .try_lock()
+        .ok()
+        .and_then(|mut slot| slot.take());
+    if let Some(status) = new_update {
         if let Some(started) = s.update_check_started_at
             && now < started + UPDATE_CHECK_MIN_SECS
         {
             s.update_pending_status = Some(status);
             tx.wake_at(started + UPDATE_CHECK_MIN_SECS);
         } else {
-            s.update_check_started_at = None;
-            s.update_pending_status = None;
-            s.update_status = status;
+            apply_update_status(s, status, now, tx);
             changed = true;
         }
     }
@@ -970,8 +991,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         && now >= started + UPDATE_CHECK_MIN_SECS
         && let Some(status) = s.update_pending_status.take()
     {
-        s.update_check_started_at = None;
-        s.update_status = status;
+        apply_update_status(s, status, now, tx);
         changed = true;
     }
 
@@ -985,6 +1005,7 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
             s.set_toast(format!("Update failed: {err}"), tx);
         }
         s.update_install_state = state;
+        tx.animated();
         changed = true;
     }
 
@@ -1016,6 +1037,14 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     {
         s.toast_msg = None;
         s.toast_clear_at = None;
+        changed = true;
+    }
+
+    if let Some(due) = s.update_feedback_clear_at
+        && now >= due
+    {
+        s.update_feedback_clear_at = None;
+        tx.animated();
         changed = true;
     }
 
