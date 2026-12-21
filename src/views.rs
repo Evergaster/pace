@@ -122,7 +122,7 @@ impl LayoutCache {
             let widths: Vec<f32> = engine
                 .words
                 .iter()
-                .map(|w| w.text_char_count() as f32 * char_width)
+                .map(|w| w.display_char_count() as f32 * char_width)
                 .collect();
             let breaks = crate::justify::break_lines_balanced(&widths, char_width, target_w);
             for (line_idx, br) in breaks.iter().enumerate() {
@@ -147,7 +147,7 @@ impl LayoutCache {
         let mut cur_w = 0.0_f32;
 
         for (i, w) in engine.words.iter().enumerate() {
-            let ww = w.text_char_count() as f32 * char_width;
+            let ww = w.display_char_count() as f32 * char_width;
             if i == line_start {
                 cur_w = ww;
                 self.word_to_line[i] = line_idx;
@@ -2634,4 +2634,46 @@ fn key_hint(key: &str, desc: &str, font: Family, theme: &Theme) -> El {
                 .color(theme.text_subtle)
                 .nowrap(),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_cache_should_wrap_line_when_extra_letters_overflow() {
+        let mut engine = Engine::with_seed("english_200", 42);
+        engine.reset(TestMode::Words, 15);
+        let font_size = 24u32;
+        let ratio = 0.60_f32;
+        let container_w = 520.0_f32;
+        let char_w = font_size as f32 * ratio;
+        let avail = (container_w - 8.0 - char_w * 2.5).max(char_w * 4.0);
+
+        for align in [TextAlign::Left, TextAlign::Justify] {
+            let mut cache = LayoutCache::default();
+            cache.ensure(&engine, font_size, container_w, align, ratio);
+            let before_end = cache.lines[0].end_word;
+            assert!(before_end >= 1);
+
+            for _ in 0..(engine.words[0].text_char_count() + 10) {
+                engine.handle_key('x');
+            }
+            cache.ensure(&engine, font_size, container_w, align, ratio);
+            assert!(
+                cache.lines[0].end_word < before_end,
+                "{align:?}: trailing word should wrap to next line when extra chars overflow"
+            );
+            assert!(
+                cache.lines[0].width <= avail + 0.5,
+                "{align:?}: line width {} should stay within avail {}",
+                cache.lines[0].width,
+                avail
+            );
+
+            engine.handle_backspace(true);
+            cache.ensure(&engine, font_size, container_w, align, ratio);
+            assert_eq!(cache.lines[0].end_word, before_end);
+        }
+    }
 }

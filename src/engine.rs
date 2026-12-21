@@ -115,6 +115,10 @@ impl WordItem {
         self.typed_chars
     }
 
+    pub fn display_char_count(&self) -> usize {
+        self.text_chars.max(self.typed_chars)
+    }
+
     pub fn append_char(&mut self, c: char) {
         self.typed.push(c);
         self.typed_chars += 1;
@@ -664,7 +668,12 @@ impl Engine {
             self.words[self.current_word_index].had_error = true;
         }
 
-        self.words[self.current_word_index].append_char(c);
+        let cur_idx = self.current_word_index;
+        let prev_display_w = self.words[cur_idx].display_char_count();
+        self.words[cur_idx].append_char(c);
+        if self.words[cur_idx].display_char_count() != prev_display_w {
+            self.layout_version += 1;
+        }
         if let Some(prev) = self.last_keystroke {
             self.keystroke_intervals
                 .push(now.saturating_duration_since(prev).as_secs_f64());
@@ -716,6 +725,7 @@ impl Engine {
         }
 
         if !self.words[idx].typed.is_empty() {
+            let prev_display_w = self.words[idx].display_char_count();
             if ctrl {
                 let item = self.words[idx].clone();
                 self.deduct_correct_keystrokes(&item);
@@ -733,6 +743,9 @@ impl Engine {
                 }
                 self.words[idx].backspace();
             }
+            if self.words[idx].display_char_count() != prev_display_w {
+                self.layout_version += 1;
+            }
             self.text_version += 1;
             return false;
         }
@@ -742,9 +755,13 @@ impl Engine {
             let prev_idx = self.current_word_index;
             self.words[prev_idx].completed = false;
             if ctrl {
+                let prev_display_w = self.words[prev_idx].display_char_count();
                 let item = self.words[prev_idx].clone();
                 self.deduct_correct_keystrokes(&item);
                 self.words[prev_idx].clear_typed();
+                if self.words[prev_idx].display_char_count() != prev_display_w {
+                    self.layout_version += 1;
+                }
             }
             self.text_version += 1;
         }
@@ -1162,5 +1179,27 @@ mod tests {
         engine.reset(TestMode::Words, 25);
         let last = engine.words.last().unwrap().text.as_ref();
         assert!(last.ends_with(['.', '?', '!']));
+    }
+
+    #[test]
+    fn layout_version_should_bump_only_when_display_width_changes() {
+        let mut engine = Engine::with_seed("english_200", 7);
+        engine.reset(TestMode::Words, 10);
+        let v0 = engine.layout_version;
+        let w_len = engine.words[0].text_char_count();
+        for _ in 0..w_len {
+            engine.handle_key('x');
+        }
+        assert_eq!(engine.layout_version, v0);
+
+        engine.handle_key('y');
+        assert_eq!(engine.layout_version, v0 + 1);
+        engine.handle_key('z');
+        assert_eq!(engine.layout_version, v0 + 2);
+
+        engine.handle_backspace(false);
+        assert_eq!(engine.layout_version, v0 + 3);
+        engine.handle_backspace(true);
+        assert_eq!(engine.layout_version, v0 + 4);
     }
 }
