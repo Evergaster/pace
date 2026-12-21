@@ -1441,7 +1441,9 @@ fn main() {
     let titlebar = rune::Titlebar::new(views::TITLEBAR_HEIGHT)
         .own_frame(true)
         .controls(!cfg!(target_os = "linux"));
+    rune::set_app_id("pace");
     rune::App::new(spec)
+        .app_id("pace")
         .titlebar(titlebar)
         .color_scheme(rune::ColorScheme::Dark)
         .maximized(cfg.window_maximized)
