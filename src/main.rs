@@ -125,6 +125,7 @@ pub struct AppState {
     pub history_filter: &'static str,
     pub history_limit: usize,
     pub stats_snapshot: StatsSnapshot,
+    pub stats_error: Option<String>,
 
     pub changelog_open: bool,
     pub update_status: updater::UpdateStatus,
@@ -239,6 +240,7 @@ impl AppState {
             history_filter: "all",
             history_limit: 25,
             stats_snapshot: StatsSnapshot::default(),
+            stats_error: None,
             changelog_open,
             update_status: updater::UpdateStatus::Idle,
             update_check_started_at: None,
@@ -285,14 +287,43 @@ impl AppState {
         }
     }
 
-    fn refresh_stats_snapshot(&mut self) {
-        self.stats_snapshot = self.stats.snapshot_for(
+    fn refresh_stats_snapshot(&mut self) -> Option<String> {
+        match self.stats.snapshot_for(
             self.history_filter,
             self.history_limit,
             &self.config.language,
             self.config.punctuation,
             self.config.numbers,
-        );
+        ) {
+            Ok(snap) => {
+                self.stats_snapshot = snap;
+                self.stats_error = None;
+                None
+            }
+            Err(err) => {
+                eprintln!("pace: {err}");
+                self.stats_error = Some(err.clone());
+                Some(err)
+            }
+        }
+    }
+
+    fn refresh_stats_history(&mut self, tx: &mut Tx) {
+        match self
+            .stats
+            .filtered_results(self.history_filter, self.history_limit, 0)
+        {
+            Ok((history, total_filtered)) => {
+                self.stats_snapshot.history = history;
+                self.stats_snapshot.total_filtered = total_filtered;
+                self.stats_error = None;
+            }
+            Err(err) => {
+                eprintln!("pace: {err}");
+                self.stats_error = Some(err.clone());
+                self.set_toast(err, ToastKind::Error, tx);
+            }
+        }
     }
 
     fn set_toast(&mut self, msg: String, kind: ToastKind, tx: &mut Tx) {
@@ -506,18 +537,15 @@ impl AppState {
         self.last_result_is_pb = false;
         self.last_result_pb_ref = 0.0;
         if !self.engine.is_practice {
-            self.last_result_pb_ref = self.stats.get_best_wpm_for(
-                self.engine.mode.as_str(),
-                self.engine.mode_limit,
-                self.engine.language,
-                self.engine.punctuation_enabled,
-                self.engine.numbers_enabled,
-            );
             match self.stats.record_result(&self.engine) {
-                Ok(is_pb) => self.last_result_is_pb = is_pb,
+                Ok(recorded) => {
+                    self.last_result_is_pb = recorded.is_pb;
+                    self.last_result_pb_ref = recorded.prev_best_wpm;
+                }
                 Err(err) => {
                     eprintln!("pace: {err}");
                     self.last_result_is_pb = false;
+                    self.last_result_pb_ref = 0.0;
                     self.set_toast(format!("Result not saved: {err}"), ToastKind::Error, tx);
                 }
             }
@@ -573,7 +601,9 @@ impl AppState {
         }
         self.page = Page::Stats;
         self.heatmap_hover = None;
-        self.refresh_stats_snapshot();
+        if let Some(err) = self.refresh_stats_snapshot() {
+            self.set_toast(err, ToastKind::Error, tx);
+        }
         self.sync_timers(tx.clock(), tx);
         tx.blur();
         tx.instant();
@@ -653,7 +683,9 @@ impl AppState {
             }
             Page::Stats => {
                 self.page = Page::Stats;
-                self.refresh_stats_snapshot();
+                if let Some(err) = self.refresh_stats_snapshot() {
+                    self.set_toast(err, ToastKind::Error, tx);
+                }
                 self.sync_timers(tx.clock(), tx);
             }
             _ => {
@@ -752,13 +784,13 @@ impl AppState {
     pub fn set_history_filter(&mut self, mode: &'static str, tx: &mut Tx) {
         self.history_filter = mode;
         self.history_limit = 25;
-        self.refresh_stats_snapshot();
+        self.refresh_stats_history(tx);
         tx.instant();
     }
 
     pub fn load_more_history(&mut self, tx: &mut Tx) {
         self.history_limit += 25;
-        self.refresh_stats_snapshot();
+        self.refresh_stats_history(tx);
         tx.instant();
     }
 
@@ -786,8 +818,11 @@ impl AppState {
             self.clear_reset_at = None;
             match self.stats.clear_history() {
                 Ok(()) => {
-                    self.refresh_stats_snapshot();
-                    self.set_toast("History cleared".to_owned(), ToastKind::Info, tx);
+                    if let Some(err) = self.refresh_stats_snapshot() {
+                        self.set_toast(err, ToastKind::Error, tx);
+                    } else {
+                        self.set_toast("History cleared".to_owned(), ToastKind::Info, tx);
+                    }
                 }
                 Err(err) => {
                     eprintln!("pace: {err}");

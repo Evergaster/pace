@@ -2521,7 +2521,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .child_exit_motion(Anim::INSTANT)
         .child(nav_bar);
 
-    if let Some(err) = s.stats.last_error() {
+    if let Some(err) = s.stats.last_error().or(s.stats_error.as_deref()) {
         page = page.child(
             el().key("stats-storage-error").pt(8.0).child(
                 text(err.to_owned())

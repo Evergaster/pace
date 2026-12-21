@@ -69,6 +69,12 @@ pub struct DayActivityItem {
     pub month: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RecordedResult {
+    pub is_pb: bool,
+    pub prev_best_wpm: f64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct StatsSnapshot {
     pub overview: DetailedOverview,
@@ -87,6 +93,7 @@ pub struct StatsStore {
 
 const STANDARD_RESULT_FILTER: &str =
     "((mode = 'words' AND mode_limit >= 10) OR (mode = 'time' AND mode_limit >= 15))";
+const ACTIVITY_TZ_BUFFER_SECS: i64 = 2 * 86_400;
 
 impl StatsStore {
     pub fn default_path() -> PathBuf {
@@ -167,13 +174,16 @@ impl StatsStore {
         }
     }
 
-    pub fn record_result(&self, engine: &Engine) -> Result<bool, String> {
-        let Some(conn) = &self.conn else {
-            return Err(self
-                .last_error
+    fn require_conn(&self) -> Result<&Connection, String> {
+        self.conn.as_ref().ok_or_else(|| {
+            self.last_error
                 .clone()
-                .unwrap_or_else(|| "Database unavailable".to_owned()));
-        };
+                .unwrap_or_else(|| "Database unavailable".to_owned())
+        })
+    }
+
+    pub fn record_result(&self, engine: &Engine) -> Result<RecordedResult, String> {
+        let conn = self.require_conn()?;
         let mode_str = engine.mode.as_str();
         let limit = engine.mode_limit as i32;
         let wpm = engine.net_wpm();
@@ -223,34 +233,10 @@ impl StatsStore {
         )
         .map_err(|e| format!("Failed to save test result: {e}"))?;
 
-        Ok(is_pb)
-    }
-
-    pub fn get_best_wpm_for(
-        &self,
-        mode: &str,
-        mode_limit: usize,
-        language: &str,
-        punctuation: bool,
-        numbers: bool,
-    ) -> f64 {
-        let Some(conn) = &self.conn else {
-            return 0.0;
-        };
-        conn.query_row(
-            "SELECT MAX(wpm) FROM test_results WHERE mode = ?1 AND mode_limit = ?2 AND language = ?3 AND punctuation = ?4 AND numbers = ?5;",
-            params![
-                mode,
-                mode_limit as i32,
-                language,
-                i32::from(punctuation),
-                i32::from(numbers)
-            ],
-            |row| row.get::<_, Option<f64>>(0),
-        )
-        .ok()
-        .flatten()
-        .unwrap_or(0.0)
+        Ok(RecordedResult {
+            is_pb,
+            prev_best_wpm: prev_max,
+        })
     }
 
     pub fn snapshot_for(
@@ -260,13 +246,13 @@ impl StatsStore {
         language: &str,
         punctuation: bool,
         numbers: bool,
-    ) -> StatsSnapshot {
-        let overview = self.detailed_overview();
-        let momentum = self.momentum_stats();
-        let personal_bests = self.personal_bests_for(language, punctuation, numbers);
-        let (activity, period_tests) = self.daily_activity(52);
-        let (history, total_filtered) = self.filtered_results(filter_mode, history_limit, 0);
-        StatsSnapshot {
+    ) -> Result<StatsSnapshot, String> {
+        let overview = self.detailed_overview()?;
+        let momentum = self.momentum_stats()?;
+        let personal_bests = self.personal_bests_for(language, punctuation, numbers)?;
+        let (activity, period_tests) = self.daily_activity(52)?;
+        let (history, total_filtered) = self.filtered_results(filter_mode, history_limit, 0)?;
+        Ok(StatsSnapshot {
             overview,
             momentum,
             personal_bests,
@@ -274,13 +260,11 @@ impl StatsStore {
             period_tests,
             history,
             total_filtered,
-        }
+        })
     }
 
-    pub fn detailed_overview(&self) -> DetailedOverview {
-        let Some(conn) = &self.conn else {
-            return DetailedOverview::default();
-        };
+    pub fn detailed_overview(&self) -> Result<DetailedOverview, String> {
+        let conn = self.require_conn()?;
         let mut o = conn
             .query_row(
                 "SELECT COUNT(*), SUM(elapsed_seconds), SUM(correct_chars) FROM test_results;",
@@ -294,24 +278,21 @@ impl StatsStore {
                     })
                 },
             )
-            .unwrap_or_default();
+            .map_err(|e| format!("Failed to read overview stats: {e}"))?;
         let best_wpm_sql =
             format!("SELECT MAX(wpm) FROM test_results WHERE {STANDARD_RESULT_FILTER};");
         o.best_wpm = conn
             .query_row(&best_wpm_sql, [], |row| row.get::<_, Option<f64>>(0))
-            .ok()
-            .flatten()
+            .map_err(|e| format!("Failed to read best WPM: {e}"))?
             .unwrap_or(0.0);
-        let (cur, best) = self.calculate_streaks();
+        let (cur, best) = self.calculate_streaks()?;
         o.current_streak_days = cur;
         o.best_streak_days = best;
-        o
+        Ok(o)
     }
 
-    pub fn momentum_stats(&self) -> MomentumStats {
-        let Some(conn) = &self.conn else {
-            return MomentumStats::default();
-        };
+    pub fn momentum_stats(&self) -> Result<MomentumStats, String> {
+        let conn = self.require_conn()?;
         let agg_sql = format!(
             "SELECT COUNT(*), MAX(wpm), AVG(wpm), MAX(raw_wpm), AVG(raw_wpm), \
              MAX(accuracy), AVG(accuracy), MAX(consistency), AVG(consistency) \
@@ -336,29 +317,30 @@ impl StatsStore {
                     ..MomentumStats::default()
                 })
             })
-            .unwrap_or_default();
+            .map_err(|e| format!("Failed to read momentum stats: {e}"))?;
 
         let recent_sql = format!(
             "SELECT AVG(wpm), AVG(raw_wpm), AVG(accuracy), AVG(consistency) FROM \
              (SELECT wpm, raw_wpm, accuracy, consistency FROM test_results \
               WHERE {STANDARD_RESULT_FILTER} ORDER BY id DESC LIMIT 10);"
         );
-        if m.total_completed > 0
-            && let Ok((rw, rr, ra, rc)) = conn.query_row(&recent_sql, [], |row| {
-                Ok((
-                    row.get::<_, Option<f64>>(0)?.unwrap_or(0.0),
-                    row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
-                    row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
-                    row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
-                ))
-            })
-        {
+        if m.total_completed > 0 {
+            let (rw, rr, ra, rc) = conn
+                .query_row(&recent_sql, [], |row| {
+                    Ok((
+                        row.get::<_, Option<f64>>(0)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                    ))
+                })
+                .map_err(|e| format!("Failed to read recent stats: {e}"))?;
             m.recent_wpm = rw;
             m.recent_raw = rr;
             m.recent_acc = ra;
             m.recent_con = rc;
         }
-        m
+        Ok(m)
     }
 
     pub fn personal_bests_for(
@@ -366,17 +348,20 @@ impl StatsStore {
         language: &str,
         punctuation: bool,
         numbers: bool,
-    ) -> Vec<PersonalBestItem> {
+    ) -> Result<Vec<PersonalBestItem>, String> {
+        let conn = self.require_conn()?;
         let mut map: HashMap<(String, i32), (f64, f64)> = HashMap::new();
-        if let Some(conn) = &self.conn
-            && let Ok(mut stmt) = conn.prepare(
+        let mut stmt = conn
+            .prepare(
                 "SELECT mode, mode_limit, wpm, accuracy FROM (\
                  SELECT mode, mode_limit, wpm, accuracy, \
                  ROW_NUMBER() OVER (PARTITION BY mode, mode_limit ORDER BY wpm DESC, accuracy DESC, id ASC) as rn \
                  FROM test_results \
                  WHERE language = ?1 AND punctuation = ?2 AND numbers = ?3) WHERE rn = 1;",
             )
-            && let Ok(rows) = stmt.query_map(
+            .map_err(|e| format!("Failed to prepare personal bests query: {e}"))?;
+        let rows = stmt
+            .query_map(
                 params![language, i32::from(punctuation), i32::from(numbers)],
                 |row| {
                     Ok((
@@ -387,10 +372,10 @@ impl StatsStore {
                     ))
                 },
             )
-        {
-            for r in rows.flatten() {
-                map.insert((r.0, r.1), (r.2, r.3));
-            }
+            .map_err(|e| format!("Failed to query personal bests: {e}"))?;
+        for row in rows {
+            let r = row.map_err(|e| format!("Failed to read personal best row: {e}"))?;
+            map.insert((r.0, r.1), (r.2, r.3));
         }
 
         let mut out = Vec::with_capacity(WORD_LIMITS.len() + TIME_LIMITS.len());
@@ -418,7 +403,7 @@ impl StatsStore {
                 accuracy,
             });
         }
-        out
+        Ok(out)
     }
 
     pub fn filtered_results(
@@ -426,10 +411,8 @@ impl StatsStore {
         filter_mode: &str,
         limit: usize,
         offset: usize,
-    ) -> (Vec<TestResultItem>, i32) {
-        let Some(conn) = &self.conn else {
-            return (Vec::new(), 0);
-        };
+    ) -> Result<(Vec<TestResultItem>, i32), String> {
+        let conn = self.require_conn()?;
         let (count_sql, query_sql, filtered_mode) = match filter_mode {
             "words" | "time" => (
                 "SELECT COUNT(*) FROM test_results WHERE mode = ?1;",
@@ -448,9 +431,10 @@ impl StatsStore {
         };
 
         let total: i32 = match filtered_mode {
-            Some(m) => conn.query_row(count_sql, [m], |r| r.get(0)).unwrap_or(0),
-            None => conn.query_row(count_sql, [], |r| r.get(0)).unwrap_or(0),
-        };
+            Some(m) => conn.query_row(count_sql, [m], |r| r.get(0)),
+            None => conn.query_row(count_sql, [], |r| r.get(0)),
+        }
+        .map_err(|e| format!("Failed to count test history: {e}"))?;
 
         let mapper = |row: &rusqlite::Row<'_>| {
             Ok(TestResultItem {
@@ -469,22 +453,22 @@ impl StatsStore {
         };
 
         let mut list = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(query_sql) {
-            let iter = match filtered_mode {
-                Some(m) => stmt.query_map(params![m, limit as i64, offset as i64], mapper),
-                None => stmt.query_map(params![limit as i64, offset as i64], mapper),
-            };
-            if let Ok(rows) = iter {
-                list.extend(rows.flatten());
-            }
+        let mut stmt = conn
+            .prepare(query_sql)
+            .map_err(|e| format!("Failed to prepare history query: {e}"))?;
+        let rows = match filtered_mode {
+            Some(m) => stmt.query_map(params![m, limit as i64, offset as i64], mapper),
+            None => stmt.query_map(params![limit as i64, offset as i64], mapper),
         }
-        (list, total)
+        .map_err(|e| format!("Failed to query test history: {e}"))?;
+        for row in rows {
+            list.push(row.map_err(|e| format!("Failed to read history row: {e}"))?);
+        }
+        Ok((list, total))
     }
 
-    pub fn daily_activity(&self, num_weeks: usize) -> (Vec<DayActivityItem>, i32) {
-        let Some(conn) = &self.conn else {
-            return (Vec::new(), 0);
-        };
+    pub fn daily_activity(&self, num_weeks: usize) -> Result<(Vec<DayActivityItem>, i32), String> {
+        let conn = self.require_conn()?;
         let today = today_local_ymd();
         let today_days = days_from_civil(today.0, today.1, today.2);
         // 1970-01-01 was Thursday (index 3 when Mon=0..Sun=6)
@@ -494,19 +478,29 @@ impl StatsStore {
         let grid_start = grid_end - (total_days - 1);
         let (sy, sm, sd) = civil_from_days(grid_start);
         let start_str = format!("{sy:04}-{sm:02}-{sd:02}");
+        let min_ts = grid_start
+            .saturating_mul(86_400)
+            .saturating_sub(ACTIVITY_TZ_BUFFER_SECS);
 
         let mut counts: HashMap<String, i32> = HashMap::new();
         let mut period_total = 0;
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) \
-             FROM test_results WHERE date(timestamp, 'unixepoch', 'localtime') >= ?1 GROUP BY day;",
-        ) && let Ok(rows) = stmt.query_map([start_str], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i32>(1)?))
-        }) {
-            for (day, cnt) in rows.flatten() {
-                period_total += cnt;
-                counts.insert(day, cnt);
-            }
+        let mut stmt = conn
+            .prepare(
+                "SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) \
+                 FROM test_results \
+                 WHERE timestamp >= ?1 AND date(timestamp, 'unixepoch', 'localtime') >= ?2 \
+                 GROUP BY day;",
+            )
+            .map_err(|e| format!("Failed to prepare activity query: {e}"))?;
+        let rows = stmt
+            .query_map(params![min_ts, start_str], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i32>(1)?))
+            })
+            .map_err(|e| format!("Failed to query activity: {e}"))?;
+        for row in rows {
+            let (day, cnt) = row.map_err(|e| format!("Failed to read activity row: {e}"))?;
+            period_total += cnt;
+            counts.insert(day, cnt);
         }
 
         let mut items = Vec::with_capacity(num_weeks * 7);
@@ -526,27 +520,29 @@ impl StatsStore {
                 });
             }
         }
-        (items, period_total)
+        Ok((items, period_total))
     }
 
-    fn calculate_streaks(&self) -> (i32, i32) {
-        let Some(conn) = &self.conn else {
-            return (0, 0);
-        };
+    fn calculate_streaks(&self) -> Result<(i32, i32), String> {
+        let conn = self.require_conn()?;
         let mut day_nums = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT DISTINCT date(timestamp, 'unixepoch', 'localtime') AS day \
-             FROM test_results ORDER BY day ASC;",
-        ) && let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0))
-        {
-            for s in rows.flatten() {
-                if let Some((y, m, d)) = parse_iso_date(&s) {
-                    day_nums.push(days_from_civil(y, m, d));
-                }
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT date(timestamp, 'unixepoch', 'localtime') AS day \
+                 FROM test_results ORDER BY day ASC;",
+            )
+            .map_err(|e| format!("Failed to prepare streak query: {e}"))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| format!("Failed to query streaks: {e}"))?;
+        for row in rows {
+            let s = row.map_err(|e| format!("Failed to read streak row: {e}"))?;
+            if let Some((y, m, d)) = parse_iso_date(&s) {
+                day_nums.push(days_from_civil(y, m, d));
             }
         }
         if day_nums.is_empty() {
-            return (0, 0);
+            return Ok((0, 0));
         }
 
         let mut max_s = 1;
@@ -564,7 +560,7 @@ impl StatsStore {
         let today = days_from_civil(ty, tm, td);
         let latest = *day_nums.last().unwrap_or(&0);
         if latest != today && latest != today - 1 {
-            return (0, max_s);
+            return Ok((0, max_s));
         }
 
         let mut active = 1;
@@ -579,7 +575,7 @@ impl StatsStore {
                 break;
             }
         }
-        (active, max_s.max(active))
+        Ok((active, max_s.max(active)))
     }
 
     pub fn export_csv(&self) -> Result<(PathBuf, usize), String> {
@@ -834,9 +830,98 @@ mod tests {
         for c in w1.chars() {
             engine.handle_key_at(c, t0 + Duration::from_secs(2));
         }
-        assert!(store.record_result(&engine).unwrap());
-        assert!(!store.record_result(&engine).unwrap());
-        assert_eq!(store.detailed_overview().total_tests, 2);
+        let first = store.record_result(&engine).unwrap();
+        assert!(first.is_pb);
+        assert_eq!(first.prev_best_wpm, 0.0);
+        let second = store.record_result(&engine).unwrap();
+        assert!(!second.is_pb);
+        assert!((second.prev_best_wpm - engine.net_wpm()).abs() < 1e-6);
+        assert_eq!(store.detailed_overview().unwrap().total_tests, 2);
+    }
+
+    #[test]
+    fn daily_activity_should_use_timestamp_index_and_respect_local_date_boundaries() {
+        let store = StatsStore::open_memory();
+        let conn = store.conn.as_ref().unwrap();
+        let (ty, tm, td) = today_local_ymd();
+        let today_days = days_from_civil(ty, tm, td);
+        let dow_today = (today_days + 3).rem_euclid(7);
+        let grid_end = today_days + (6 - dow_today);
+        let grid_start = grid_end - (52 * 7 - 1);
+        let (sy, sm, sd) = civil_from_days(grid_start);
+        let start_str = format!("{sy:04}-{sm:02}-{sd:02}");
+
+        // Find exact local midnight epoch second for `start_str` without mutating process TZ.
+        let mut ts = grid_start * 86_400 - 24 * 3_600;
+        while format_local_timestamp(ts, "%Y-%m-%d") < start_str {
+            ts += 3_600;
+        }
+        while ts > grid_start * 86_400 - 24 * 3_600
+            && format_local_timestamp(ts - 1, "%Y-%m-%d") == start_str
+        {
+            ts -= 1;
+        }
+        let first_sec_of_grid = ts;
+        let last_sec_before_grid = ts - 1;
+        assert_ne!(
+            format_local_timestamp(last_sec_before_grid, "%Y-%m-%d"),
+            start_str
+        );
+        assert_eq!(
+            format_local_timestamp(first_sec_of_grid, "%Y-%m-%d"),
+            start_str
+        );
+
+        for stamp in [last_sec_before_grid, first_sec_of_grid] {
+            conn.execute(
+                "INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers)
+                 VALUES (?1, 'words', 25, 'english_200', 70.0, 72.0, 98.0, 80.0, 20.0, 100, 2, 0, 0, 0, 0);",
+                [stamp],
+            )
+            .unwrap();
+        }
+
+        let (activity, period_total) = store.daily_activity(52).unwrap();
+        assert_eq!(period_total, 1);
+        assert_eq!(activity[0].date_str, start_str);
+        assert_eq!(activity[0].count, 1);
+
+        let plan: String = conn
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) FROM test_results WHERE timestamp >= ?1 AND date(timestamp, 'unixepoch', 'localtime') >= ?2 GROUP BY day;",
+                params![grid_start * 86_400 - 2 * 86_400, start_str],
+                |r| r.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.contains("idx_results_timestamp"),
+            "expected timestamp index in plan: {plan}"
+        );
+    }
+
+    #[test]
+    fn stats_reads_should_return_errors_instead_of_silent_defaults() {
+        let store = StatsStore::open_memory();
+        store
+            .conn
+            .as_ref()
+            .unwrap()
+            .execute_batch("DROP TABLE test_results;")
+            .unwrap();
+        assert!(store.detailed_overview().is_err());
+        assert!(store.momentum_stats().is_err());
+        assert!(
+            store
+                .personal_bests_for("english_200", false, false)
+                .is_err()
+        );
+        assert!(store.filtered_results("all", 25, 0).is_err());
+        assert!(store.daily_activity(52).is_err());
+        assert!(
+            store
+                .snapshot_for("all", 25, "english_200", false, false)
+                .is_err()
+        );
     }
 
     #[test]
@@ -892,7 +977,10 @@ mod tests {
             last_error: None,
         };
         assert_eq!(
-            store.get_best_wpm_for("words", 25, "english_200", true, false),
+            store
+                .personal_bests_for("english_200", true, false)
+                .unwrap()[0]
+                .wpm,
             0.0
         );
         let timeout: i64 = store
@@ -919,7 +1007,9 @@ mod tests {
         )
         .unwrap();
 
-        let en200 = store.personal_bests_for("english_200", false, false);
+        let en200 = store
+            .personal_bests_for("english_200", false, false)
+            .unwrap();
         let w25 = en200
             .iter()
             .find(|p| p.mode == "words" && p.mode_limit == 25)
@@ -927,7 +1017,9 @@ mod tests {
         assert!((w25.wpm - 80.0).abs() < 1e-6);
         assert!((w25.accuracy - 99.0).abs() < 1e-6);
 
-        let en200_punc = store.personal_bests_for("english_200", true, false);
+        let en200_punc = store
+            .personal_bests_for("english_200", true, false)
+            .unwrap();
         let w25_punc = en200_punc
             .iter()
             .find(|p| p.mode == "words" && p.mode_limit == 25)
@@ -952,7 +1044,7 @@ mod tests {
             )
             .unwrap();
         }
-        let ov = store.detailed_overview();
+        let ov = store.detailed_overview().unwrap();
         assert_eq!(ov.current_streak_days, 3);
         assert_eq!(ov.best_streak_days, 4);
     }
@@ -971,11 +1063,11 @@ mod tests {
         )
         .unwrap();
 
-        let ov = store.detailed_overview();
+        let ov = store.detailed_overview().unwrap();
         assert_eq!(ov.total_tests, 4);
         assert!((ov.best_wpm - 87.99).abs() < 1e-6);
 
-        let mom = store.momentum_stats();
+        let mom = store.momentum_stats().unwrap();
         assert_eq!(mom.total_completed, 2);
         assert!((mom.best_wpm - 87.99).abs() < 1e-6);
         assert!((mom.avg_wpm - 84.395).abs() < 1e-6);
