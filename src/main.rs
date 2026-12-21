@@ -87,8 +87,8 @@ pub struct AppState {
     pub update_check_started_at: Option<f64>,
     pub update_pending_status: Option<updater::UpdateStatus>,
     pub update_dismissed: bool,
-    pub update_cmd_copied_at: Option<f64>,
-    pub update_cmd_copy_failed_at: Option<f64>,
+    pub update_install_state: updater::UpdateInstallState,
+    pub update_install_slot: updater::UpdateInstallSlot,
     pub update_slot: updater::UpdateSlot,
     pub waker: Option<rune::Waker>,
 }
@@ -178,8 +178,8 @@ impl AppState {
             update_check_started_at: None,
             update_pending_status: None,
             update_dismissed: false,
-            update_cmd_copied_at: None,
-            update_cmd_copy_failed_at: None,
+            update_install_state: updater::UpdateInstallState::Idle,
+            update_install_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             update_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             waker: None,
         };
@@ -253,7 +253,12 @@ impl AppState {
     }
 
     pub fn check_updates_now(&mut self) {
-        if self.update_status == updater::UpdateStatus::Checking {
+        if self.update_status == updater::UpdateStatus::Checking
+            || matches!(
+                self.update_install_state,
+                updater::UpdateInstallState::Updating | updater::UpdateInstallState::Ready { .. }
+            )
+        {
             return;
         }
         self.update_status = updater::UpdateStatus::Checking;
@@ -277,17 +282,29 @@ impl AppState {
         self.update_dismissed = true;
     }
 
-    pub fn copy_update_command(&mut self, tx: &mut Tx) {
+    pub fn start_self_update(&mut self, tx: &mut Tx) {
+        if matches!(
+            self.update_install_state,
+            updater::UpdateInstallState::Updating | updater::UpdateInstallState::Ready { .. }
+        ) {
+            return;
+        }
         tx.instant();
-        if updater::copy_to_clipboard("pace update") {
-            self.update_cmd_copy_failed_at = None;
-            self.update_cmd_copied_at = Some(tx.clock() + 1.8);
-            tx.wake_after(Duration::from_millis(1850));
-        } else {
-            self.update_cmd_copied_at = None;
-            self.update_cmd_copy_failed_at = Some(tx.clock() + 3.0);
-            tx.wake_after(Duration::from_millis(3050));
-            self.set_toast("No clipboard tool found; run: pace update".to_owned(), tx);
+        self.update_install_state = updater::UpdateInstallState::Updating;
+        updater::spawn_self_update(
+            std::sync::Arc::clone(&self.update_install_slot),
+            self.waker.clone(),
+        );
+    }
+
+    pub fn restart_after_update(&mut self, tx: &mut Tx) {
+        let exe_path = match &self.update_install_state {
+            updater::UpdateInstallState::Ready { exe_path, .. } => exe_path.clone(),
+            _ => return,
+        };
+        match updater::relaunch(&exe_path) {
+            Ok(()) => tx.close_window(),
+            Err(err) => self.set_toast(err, tx),
         }
     }
 
@@ -362,9 +379,6 @@ impl AppState {
             tx.wake_at(due);
         }
         if let Some(due) = self.toast_clear_at {
-            tx.wake_at(due);
-        }
-        if let Some(due) = self.update_cmd_copy_failed_at {
             tx.wake_at(due);
         }
         if let Some(due) = self.pending_geometry_save_at {
@@ -948,24 +962,23 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
 
+    let install_update = s
+        .update_install_slot
+        .try_lock()
+        .ok()
+        .and_then(|mut slot| slot.take());
+    if let Some(state) = install_update {
+        if let updater::UpdateInstallState::Failed(ref err) = state {
+            s.set_toast(format!("Update failed: {err}"), tx);
+        }
+        s.update_install_state = state;
+        changed = true;
+    }
+
     if let Some(due) = s.block_glyph_ready_at
         && now >= due
     {
         s.block_glyph_ready_at = None;
-        changed = true;
-    }
-
-    if let Some(due) = s.update_cmd_copied_at
-        && now >= due
-    {
-        s.update_cmd_copied_at = None;
-        changed = true;
-    }
-
-    if let Some(due) = s.update_cmd_copy_failed_at
-        && now >= due
-    {
-        s.update_cmd_copy_failed_at = None;
         changed = true;
     }
 

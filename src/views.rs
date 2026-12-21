@@ -1,7 +1,7 @@
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Anim, ChromeInsets, Color, Cursor, Curve, El, Icon, MotionBlur, MotionIntent, ScrollSpec,
-    Shadow, Span, Transition, Tx, col, el, icon, rich, row, spacer, text,
+    Anim, ChromeInsets, Color, Cursor, Curve, El, Icon, LoopSpec, MotionBlur, MotionIntent,
+    ScrollSpec, Shadow, Span, Transition, Tx, col, el, icon, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -514,10 +514,102 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
 }
 
 fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme) -> El {
+    use crate::updater::UpdateInstallState;
+
     let font = s.active_family;
-    let copied = s.update_cmd_copied_at.is_some();
-    let copy_failed = s.update_cmd_copy_failed_at.is_some();
     let release_url = info.html_url.clone();
+    let install_state = &s.update_install_state;
+    let is_updating = matches!(install_state, UpdateInstallState::Updating);
+    let is_ready = matches!(install_state, UpdateInstallState::Ready { .. });
+    let is_failed = matches!(install_state, UpdateInstallState::Failed(_));
+
+    let heading = match install_state {
+        UpdateInstallState::Idle => format!("v{} available", info.version),
+        UpdateInstallState::Updating => format!("Updating to v{}...", info.version),
+        UpdateInstallState::Ready { version, .. } => format!("v{version} installed"),
+        UpdateInstallState::Failed(_) => "Update failed".to_owned(),
+    };
+
+    let dot_color = if is_failed { theme.error } else { theme.accent };
+
+    let action_base = row()
+        .key("update-toast-action")
+        .px(10.0)
+        .h(28.0)
+        .radius(6.0)
+        .center()
+        .role("button")
+        .aria_disabled(is_updating)
+        .fill(if is_failed {
+            theme.error.alpha(0.20)
+        } else if is_updating {
+            theme.accent.alpha(0.80)
+        } else {
+            theme.accent
+        })
+        .transition(Transition::none());
+
+    let action_btn = if is_updating {
+        let spinner = el()
+            .key("update-toast-spinner")
+            .role("progressbar")
+            .label_static("Installing update")
+            .size(12.0, 12.0)
+            .child(
+                icon(&icons::LOADER_RING, 12.0)
+                    .absolute(0.0, 0.0)
+                    .color(theme.accent_fg)
+                    .opacity(0.30),
+            )
+            .child(
+                icon(&icons::LOADER_ARC, 12.0)
+                    .absolute(0.0, 0.0)
+                    .color(theme.accent_fg)
+                    .looping(LoopSpec::rotation(0.85).essential(true)),
+            );
+        action_base.cursor(Cursor::Default).child(
+            row().gap(7.0).items_center().child(spinner).child(
+                text("Updating...")
+                    .font(fonts::style(font, 11.5, 600.0))
+                    .color(theme.accent_fg)
+                    .nowrap(),
+            ),
+        )
+    } else {
+        let label = if is_ready {
+            "Restart"
+        } else if is_failed {
+            "Retry"
+        } else {
+            "Update now"
+        };
+        tactile(
+            action_base
+                .cursor(Cursor::Pointer)
+                .hover_fill(if is_failed {
+                    theme.error.alpha(0.28)
+                } else {
+                    theme.accent.alpha(0.88)
+                })
+                .child(
+                    text(label)
+                        .font(fonts::style(font, 11.5, 600.0))
+                        .color(if is_failed {
+                            theme.error
+                        } else {
+                            theme.accent_fg
+                        })
+                        .nowrap(),
+                )
+                .on_press(move |s: &mut AppState, tx: &mut Tx| {
+                    if is_ready {
+                        s.restart_after_update(tx);
+                    } else {
+                        s.start_self_update(tx);
+                    }
+                }),
+        )
+    };
 
     col()
         .key("update-toast")
@@ -550,9 +642,9 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                     row()
                         .gap(8.0)
                         .items_center()
-                        .child(el().w(7.0).h(7.0).radius(3.5).fill(theme.accent))
+                        .child(el().w(7.0).h(7.0).radius(3.5).fill(dot_color))
                         .child(
-                            text(format!("v{} available", info.version))
+                            text(heading)
                                 .font(fonts::style(font, 12.0, 600.0).lh(16.0))
                                 .color(theme.text),
                         ),
@@ -583,42 +675,12 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                 .gap(8.0)
                 .items_center()
                 .justify_between()
-                .child(tactile(
-                    el().key("update-toast-copy")
-                        .px(9.0)
-                        .h(26.0)
-                        .radius(5.0)
-                        .center()
-                        .cursor(Cursor::Pointer)
-                        .fill(theme.card_hover_bg)
-                        .box_shadow(modal_ring(theme.border.alpha(0.8)))
-                        .hover_fill(theme.border.alpha(0.45))
-                        .transition(Transition::none())
-                        .child(
-                            text(if copied {
-                                "copied"
-                            } else if copy_failed {
-                                "no clipboard"
-                            } else {
-                                "pace update"
-                            })
-                            .font(fonts::style(font, 11.0, 500.0))
-                            .color(if copied {
-                                theme.accent
-                            } else if copy_failed {
-                                theme.error
-                            } else {
-                                theme.text
-                            })
-                            .nowrap(),
-                        )
-                        .on_press(|s: &mut AppState, tx: &mut Tx| s.copy_update_command(tx)),
-                ))
+                .child(action_btn)
                 .child(tactile(
                     el().key("update-toast-notes")
                         .px(8.0)
-                        .h(26.0)
-                        .radius(5.0)
+                        .h(28.0)
+                        .radius(6.0)
                         .center()
                         .cursor(Cursor::Pointer)
                         .fill(Color::TRANSPARENT)

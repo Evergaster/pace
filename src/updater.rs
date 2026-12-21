@@ -32,6 +32,16 @@ pub enum UpdateStatus {
 pub type UpdateSlot = Arc<Mutex<Option<UpdateStatus>>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpdateInstallState {
+    Idle,
+    Updating,
+    Ready { version: String, exe_path: PathBuf },
+    Failed(String),
+}
+
+pub type UpdateInstallSlot = Arc<Mutex<Option<UpdateInstallState>>>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum PreId {
     Num(u64),
     Str(String),
@@ -403,38 +413,34 @@ pub fn spawn_update_check(slot: UpdateSlot, waker: Option<Waker>) {
     });
 }
 
+pub fn spawn_self_update(slot: UpdateInstallSlot, waker: Option<Waker>) {
+    thread::spawn(move || {
+        let state = match install_latest_release(false) {
+            Ok(Some((version, exe_path))) => UpdateInstallState::Ready { version, exe_path },
+            Ok(None) => UpdateInstallState::Failed("already up to date".to_owned()),
+            Err(msg) => UpdateInstallState::Failed(msg),
+        };
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(state);
+        }
+        if let Some(w) = waker {
+            w();
+        }
+    });
+}
+
+pub fn relaunch(exe_path: &Path) -> Result<(), String> {
+    Command::new(exe_path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("failed to restart {}: {e}", exe_path.display()))
+}
+
 pub fn open_url(url: &str) {
     if !url.starts_with("https://") {
         return;
     }
     let _ = Command::new("xdg-open").arg(url).spawn();
-}
-
-pub fn copy_to_clipboard(text: &str) -> bool {
-    let tools: &[(&str, &[&str])] = &[
-        ("wl-copy", &[]),
-        ("xclip", &["-selection", "clipboard"]),
-        ("xsel", &["--clipboard", "--input"]),
-    ];
-    for (bin, args) in tools {
-        let Ok(mut child) = Command::new(bin)
-            .args(*args)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        else {
-            continue;
-        };
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            let _ = stdin.write_all(text.as_bytes());
-        }
-        if child.wait().is_ok_and(|s| s.success()) {
-            return true;
-        }
-    }
-    false
 }
 
 fn linux_arch() -> Result<&'static str, String> {
@@ -695,17 +701,25 @@ fn install_desktop_entry(src: &Path, dst: &Path, exe_path: &Path) {
 }
 
 pub fn run_cli_update() -> Result<(), String> {
+    install_latest_release(true).map(|_| ())
+}
+
+fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, String> {
     if !cfg!(target_os = "linux") {
         return Err("`pace update` is currently supported on Linux only".to_owned());
     }
 
     let arch = linux_arch()?;
-    println!("Checking for updates (current: v{CURRENT_VERSION})...");
+    if verbose {
+        println!("Checking for updates (current: v{CURRENT_VERSION})...");
+    }
     let release = check_latest_release()?;
 
     if !is_newer_version(&release.version, CURRENT_VERSION) {
-        println!("Pace is already up to date (v{CURRENT_VERSION}).");
-        return Ok(());
+        if verbose {
+            println!("Pace is already up to date (v{CURRENT_VERSION}).");
+        }
+        return Ok(None);
     }
 
     let exe_path = env::current_exe().map_err(|e| format!("cannot locate current binary: {e}"))?;
@@ -732,7 +746,9 @@ pub fn run_cli_update() -> Result<(), String> {
     let archive = tmp_dir.path().join(&asset);
     let sums_path = tmp_dir.path().join("SHA256SUMS");
 
-    println!("Downloading Pace {} ({asset})...", release.tag);
+    if verbose {
+        println!("Downloading Pace {} ({asset})...", release.tag);
+    }
     let dl_archive = Command::new("curl")
         .args([
             "-fsSL",
@@ -826,12 +842,14 @@ pub fn run_cli_update() -> Result<(), String> {
         );
     }
 
-    println!(
-        "Updated Pace to {} ({}). Restart Pace to see what's new.",
-        release.tag,
-        exe_path.display()
-    );
-    Ok(())
+    if verbose {
+        println!(
+            "Updated Pace to {} ({}). Restart Pace to see what's new.",
+            release.tag,
+            exe_path.display()
+        );
+    }
+    Ok(Some((release.version, exe_path)))
 }
 
 #[cfg(test)]
