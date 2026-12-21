@@ -6,6 +6,7 @@ mod fonts;
 mod heatmap;
 mod icons;
 mod justify;
+mod motion;
 mod palette;
 mod settings;
 mod sound;
@@ -237,13 +238,11 @@ impl AppState {
         self.save_config();
     }
 
-    pub fn open_changelog(&mut self, tx: &mut Tx) {
-        tx.instant();
+    pub fn open_changelog(&mut self, _tx: &mut Tx) {
         self.changelog_open = true;
     }
 
     pub fn close_changelog(&mut self, tx: &mut Tx) {
-        tx.instant();
         self.changelog_open = false;
         self.sync_timers(tx.clock(), tx);
     }
@@ -274,8 +273,7 @@ impl AppState {
         tx.instant();
     }
 
-    pub fn dismiss_update_popup(&mut self, tx: &mut Tx) {
-        tx.instant();
+    pub fn dismiss_update_popup(&mut self, _tx: &mut Tx) {
         self.update_dismissed = true;
     }
 

@@ -1,7 +1,7 @@
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Anim, ChromeInsets, Color, Cursor, Curve, Easing, El, Icon, MotionBlur, MotionIntent,
-    ScrollSpec, Shadow, Span, Spring, Transition, Tx, col, el, icon, rich, row, spacer, text,
+    Anim, ChromeInsets, Color, Cursor, Curve, El, Icon, MotionBlur, MotionIntent, ScrollSpec,
+    Shadow, Span, Transition, Tx, col, el, icon, rich, row, spacer, text,
 };
 
 use std::borrow::Cow;
@@ -14,19 +14,15 @@ use crate::engine::{
 use crate::fonts;
 use crate::heatmap::heatmap_view;
 use crate::icons;
+use crate::motion::{
+    self, BLINK_FADE_SECS, CARET_SPRING, EASE_OUT, FOCUS_FADE_IN_SECS, FOCUS_FADE_OUT_SECS,
+    MODAL_SPRINGS, PB_CROWN_SPRINGS, SCROLL_SPRING, TOAST_SPRINGS, ToggleColors, tactile,
+};
 use crate::stats::format_local_short;
 use crate::theme::Theme;
 use crate::{AppState, Page};
 
-const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
-const CARET_SPRING: Spring = Spring::new(0.115, 0.0);
-const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
 pub const TITLEBAR_HEIGHT: f32 = 40.0;
-
-fn tactile(e: El) -> El {
-    e.press_scale(0.985)
-        .press_motion(Curve::tween(0.06, EASE_OUT), Curve::tween(0.09, EASE_OUT))
-}
 
 #[derive(Clone, Debug)]
 pub struct CanvasLine {
@@ -361,17 +357,6 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
     let font = s.active_family;
     let entry = crate::changelog::current_entry();
     let show_after = s.config.show_changelog;
-    let track_bg = if show_after {
-        theme.accent
-    } else {
-        theme.card_hover_bg
-    };
-    let thumb_bg = if show_after {
-        theme.accent_fg
-    } else {
-        theme.text_muted
-    };
-    let thumb_x = if show_after { 17.0 } else { 3.0 };
 
     let mut list = col().w_full().gap(8.0);
     for item in entry.items {
@@ -408,6 +393,8 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
             color: Color::BLACK.alpha(0.45),
             ..Shadow::default()
         })
+        .animated_changes()
+        .transition(Transition::scale(0.96).springs(MODAL_SPRINGS))
         .child(
             row()
                 .w_full()
@@ -468,37 +455,26 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                         .key("changelog-toggle-row")
                         .gap(8.0)
                         .items_center()
-                        .role("switch")
-                        .label_static("Show changelog after updates")
-                        .checked(show_after)
-                        .cursor(Cursor::Pointer)
-                        .child(
-                            el().w(34.0)
-                                .h(20.0)
-                                .radius(10.0)
-                                .fill(track_bg)
-                                .box_shadow(modal_ring(if show_after {
-                                    theme.accent
-                                } else {
-                                    theme.border
-                                }))
-                                .child(
-                                    el().key("changelog-toggle-knob")
-                                        .size(14.0, 14.0)
-                                        .radius(7.0)
-                                        .fill(thumb_bg)
-                                        .absolute(thumb_x, 3.0)
-                                        .frame_motion(Curve::tween(0.14, EASE_OUT)),
-                                ),
-                        )
+                        .child(motion::toggle_switch(
+                            "changelog-toggle",
+                            "Show changelog after updates",
+                            show_after,
+                            ToggleColors {
+                                track_on: theme.accent,
+                                track_off: theme.card_hover_bg,
+                                thumb_on: theme.accent_fg,
+                                thumb_off: theme.text_muted,
+                                border_off: theme.border,
+                            },
+                            |s: &mut AppState, _tx: &mut Tx| {
+                                s.set_show_changelog(!s.config.show_changelog);
+                            },
+                        ))
                         .child(
                             text("Show after updates")
                                 .font(fonts::style(font, 11.5, 500.0))
                                 .color(theme.text_muted),
-                        )
-                        .on_press(|s: &mut AppState, _tx: &mut Tx| {
-                            s.set_show_changelog(!s.config.show_changelog);
-                        }),
+                        ),
                 )
                 .child(tactile(
                     el().key("changelog-ok")
@@ -525,9 +501,8 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
         .fill(Color::BLACK.alpha(0.50))
-        .transition(Transition::none())
-        .child_exit(Transition::none())
-        .child_exit_motion(Anim::INSTANT)
+        .animated_changes()
+        .transition(Transition::opacity().springs(MODAL_SPRINGS))
         .child(card)
         .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx))
 }
@@ -554,7 +529,12 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
             color: Color::BLACK.alpha(0.35),
             ..Shadow::default()
         })
-        .transition(Transition::none())
+        .animated_changes()
+        .transition(
+            Transition::offset(0.0, 8.0)
+                .combined(Transition::opacity())
+                .springs(TOAST_SPRINGS),
+        )
         .child(
             row()
                 .w_full()
@@ -825,7 +805,14 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         .gap(12.0)
         .items_center()
         .opacity(if interactive { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.16, EASE_OUT))
+        .opacity_motion(Curve::tween(
+            if interactive {
+                FOCUS_FADE_IN_SECS
+            } else {
+                FOCUS_FADE_OUT_SECS
+            },
+            EASE_OUT,
+        ))
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
         .child(mods_group)
@@ -951,7 +938,14 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .pb(24.0)
             .items_center()
             .opacity(if is_idle { 1.0 } else { 0.0 })
-            .opacity_motion(Curve::tween(0.16, EASE_OUT))
+            .opacity_motion(Curve::tween(
+                if is_idle {
+                    FOCUS_FADE_IN_SECS
+                } else {
+                    FOCUS_FADE_OUT_SECS
+                },
+                EASE_OUT,
+            ))
             .child(key_hint("esc", "restart test", font, theme))
             .child(key_hint("tab", "command palette", font, theme));
         page = page.child(keytips);
@@ -1221,7 +1215,7 @@ fn typing_canvas(
             Anim::INSTANT
         };
         let blink_anim: Anim = if s.config.smooth_caret && s.engine.state == EngineState::Idle {
-            Curve::tween(0.16, EASE_OUT).into()
+            Curve::tween(BLINK_FADE_SECS, EASE_OUT).into()
         } else {
             Anim::INSTANT
         };
@@ -1236,11 +1230,11 @@ fn typing_canvas(
             .opacity_motion(blink_anim)
             .transition(Transition::none())
             .frame_motion(caret_anim);
-        if smooth_running {
+        if smooth_running && s.config.caret_style != CaretStyle::Block {
             caret = caret.motion_blur(
                 MotionBlur::auto()
                     .with_shutter_angle(180.0)
-                    .with_max_radius(14.0)
+                    .with_max_radius(7.0)
                     .with_smooth_shutter(true),
             );
         }
@@ -1511,10 +1505,17 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     );
     if s.last_result_is_pb {
         wpm_header = wpm_header.child(
-            el().size(22.0, 22.0)
+            el().key("results-pb-crown")
+                .size(22.0, 22.0)
                 .radius(4.0)
                 .fill(theme.accent)
                 .center()
+                .animated_changes()
+                .transition(
+                    Transition::scale(0.85)
+                        .allow_small_scale()
+                        .springs(PB_CROWN_SPRINGS),
+                )
                 .child(icon(&icons::CROWN, 12.0).color(theme.accent_fg)),
         );
     }
@@ -2558,7 +2559,14 @@ fn app_footer(key: &'static str, win_w: f32, interactive: bool, font: Family, th
         .items_center()
         .justify_between()
         .opacity(if interactive { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.16, EASE_OUT))
+        .opacity_motion(Curve::tween(
+            if interactive {
+                FOCUS_FADE_IN_SECS
+            } else {
+                FOCUS_FADE_OUT_SECS
+            },
+            EASE_OUT,
+        ))
         .child(
             row()
                 .gap(12.0)

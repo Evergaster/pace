@@ -1,9 +1,8 @@
 use rune::text_input;
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Align, Anim, Color, Cursor, Curve, Drag, Easing, El, HasPopup, Icon, Key, KeyEvent, LoopSpec,
-    Phase, ScrollSpec, Shadow, Side, Span, Spring, SpringPair, Transition, Tx, Vec2, col, el, icon,
-    rich, row, rule, text,
+    Align, Anim, Color, Cursor, Drag, El, HasPopup, Icon, Key, KeyEvent, LoopSpec, Phase,
+    ScrollSpec, Shadow, Side, Span, Transition, Tx, Vec2, col, el, icon, rich, row, rule, text,
 };
 
 use crate::AppState;
@@ -13,9 +12,9 @@ use crate::engine::{
 };
 use crate::fonts;
 use crate::icons;
+use crate::motion::{self, DROPDOWN_SPRINGS, STATUS_SPRINGS, ToggleColors, tactile};
 use crate::theme::{Theme, themes};
 
-const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
 const VOLUME_STOPS: [u32; 5] = [0, 25, 50, 75, 100];
 
 /// Theme-derived surface and hairline tokens for layered settings cards.
@@ -129,11 +128,6 @@ fn mono_tnum(sp: &SettingsPal, size: f32, weight: f32) -> TextStyle {
     fonts::style(sp.font, size, weight).features("'tnum' 1")
 }
 
-fn tactile(e: El) -> El {
-    e.press_scale(0.985)
-        .press_motion(Curve::tween(0.06, EASE_OUT), Curve::tween(0.09, EASE_OUT))
-}
-
 fn matches_query(query: &str, terms: &[&str]) -> bool {
     if query.is_empty() {
         return true;
@@ -176,30 +170,19 @@ fn round_toggle(
     sp: &SettingsPal,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    let track_bg = if on { sp.accent } else { sp.toggle_off };
-    let thumb_bg = if on { sp.accent_fg } else { sp.thumb_off };
-    let thumb_x = if on { 19.0 } else { 3.0 };
-
-    el().key(key)
-        .w(38.0)
-        .h(21.0)
-        .radius(10.5)
-        .role("switch")
-        .label_static(a11y_label)
-        .checked(on)
-        .fill(track_bg)
-        .box_shadow(ring_in(if on { sp.accent } else { sp.border_muted }))
-        .cursor(Cursor::Pointer)
-        .child(
-            el().key(format!("{key}-knob"))
-                .size(15.0, 15.0)
-                .radius(7.5)
-                .fill(thumb_bg)
-                .absolute(thumb_x, 3.0)
-                .animated_changes()
-                .frame_motion(Curve::tween(0.14, EASE_OUT)),
-        )
-        .on_press(on_press)
+    motion::toggle_switch(
+        key,
+        a11y_label,
+        on,
+        ToggleColors {
+            track_on: sp.accent,
+            track_off: sp.toggle_off,
+            thumb_on: sp.accent_fg,
+            thumb_off: sp.thumb_off,
+            border_off: sp.border_muted,
+        },
+        on_press,
+    )
 }
 
 fn dropdown_trigger(
@@ -1061,27 +1044,24 @@ fn build_dropdown_menu(
         "font_family" | "theme" => 212.0,
         _ => 456.0,
     };
-    let menu =
-        col()
-            .key("settings-dd-menu")
-            .w(width)
-            .max_h(max_menu_h)
-            .padding(4.0)
-            .radius(8.0)
-            .fill(sp.layer2)
-            .box_shadow(Shadow {
-                y: 10.0,
-                blur: 28.0,
-                color: sp.drop_shadow,
-                ..Shadow::default()
-            })
-            .box_shadow(ring_out(sp.menu_ring))
-            .origin(1.0, 0.0)
-            .transition(Transition::scale_anchor(0.96, Vec2::new(1.0, 0.0)).springs(
-                SpringPair::new(Spring::new(0.16, 0.0), Spring::new(0.10, 0.0)),
-            ))
-            .on_press(|_: &mut AppState| {})
-            .child(list.scroll(ScrollSpec::default()).shrink().min_h(0.0));
+    let menu = col()
+        .key("settings-dd-menu")
+        .w(width)
+        .max_h(max_menu_h)
+        .padding(4.0)
+        .radius(8.0)
+        .fill(sp.layer2)
+        .box_shadow(Shadow {
+            y: 10.0,
+            blur: 28.0,
+            color: sp.drop_shadow,
+            ..Shadow::default()
+        })
+        .box_shadow(ring_out(sp.menu_ring))
+        .origin(1.0, 0.0)
+        .transition(Transition::scale_anchor(0.96, Vec2::new(1.0, 0.0)).springs(DROPDOWN_SPRINGS))
+        .on_press(|_: &mut AppState| {})
+        .child(list.scroll(ScrollSpec::default()).shrink().min_h(0.0));
 
     Some((trigger_key, menu))
 }
@@ -2181,11 +2161,20 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                                 .color(sp.ink)
                                 .looping(LoopSpec::rotation(0.85).essential(true)),
                         );
-                    check_base.cursor(Cursor::Default).child(spinner).child(
-                        text(update_btn_label)
-                            .font(mono(&sp, 11.5, 500.0))
-                            .color(sp.muted)
-                            .nowrap(),
+                    check_base.cursor(Cursor::Default).child(
+                        row()
+                            .key("about-check-content-checking")
+                            .gap(7.0)
+                            .items_center()
+                            .animated_changes()
+                            .transition(Transition::opacity().springs(STATUS_SPRINGS))
+                            .child(spinner)
+                            .child(
+                                text(update_btn_label)
+                                    .font(mono(&sp, 11.5, 500.0))
+                                    .color(sp.muted)
+                                    .nowrap(),
+                            ),
                     )
                 } else {
                     tactile(
@@ -2194,9 +2183,12 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             .hover_fill(sp.hover)
                             .child(
                                 text(update_btn_label)
+                                    .key(format!("about-check-label-{update_btn_label}"))
                                     .font(mono(&sp, 11.5, 500.0))
                                     .color(sp.ink)
-                                    .nowrap(),
+                                    .nowrap()
+                                    .animated_changes()
+                                    .transition(Transition::opacity().springs(STATUS_SPRINGS)),
                             )
                             .on_press(move |s: &mut AppState, tx: &mut Tx| {
                                 if let Some(url) = &update_url {
