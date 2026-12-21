@@ -155,3 +155,15 @@ pub static WINDOW_CLOSE: Icon = Icon {
     view: 24.0,
     body: r#"<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
 };
+
+pub static LOADER_RING: Icon = Icon {
+    name: "pace-loader-ring",
+    view: 16.0,
+    body: r#"<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2" fill="none"/>"#,
+};
+
+pub static LOADER_ARC: Icon = Icon {
+    name: "pace-loader-arc",
+    view: 16.0,
+    body: r#"<path d="M8 2A6 6 0 0 1 13.258 10.89" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#,
+};

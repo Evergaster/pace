@@ -83,6 +83,8 @@ pub struct AppState {
 
     pub changelog_open: bool,
     pub update_status: updater::UpdateStatus,
+    pub update_check_started_at: Option<f64>,
+    pub update_pending_status: Option<updater::UpdateStatus>,
     pub update_dismissed: bool,
     pub update_cmd_copied_at: Option<f64>,
     pub update_cmd_copy_failed_at: Option<f64>,
@@ -172,6 +174,8 @@ impl AppState {
             stats_snapshot: StatsSnapshot::default(),
             changelog_open,
             update_status: updater::UpdateStatus::Idle,
+            update_check_started_at: None,
+            update_pending_status: None,
             update_dismissed: false,
             update_cmd_copied_at: None,
             update_cmd_copy_failed_at: None,
@@ -256,6 +260,18 @@ impl AppState {
         self.update_status = updater::UpdateStatus::Checking;
         self.update_dismissed = false;
         updater::spawn_update_check(std::sync::Arc::clone(&self.update_slot), self.waker.clone());
+    }
+
+    pub fn check_updates_manual(&mut self, tx: &mut Tx) {
+        if self.update_status == updater::UpdateStatus::Checking {
+            return;
+        }
+        let now = tx.clock();
+        self.update_pending_status = None;
+        self.update_check_started_at = Some(now);
+        tx.wake_at(now + UPDATE_CHECK_MIN_SECS);
+        self.check_updates_now();
+        tx.instant();
     }
 
     pub fn dismiss_update_popup(&mut self, tx: &mut Tx) {
@@ -358,6 +374,9 @@ impl AppState {
         }
         if let Some(due) = self.block_glyph_ready_at {
             tx.wake_at(due);
+        }
+        if let Some(started) = self.update_check_started_at {
+            tx.wake_at(started + UPDATE_CHECK_MIN_SECS);
         }
     }
 
@@ -901,12 +920,32 @@ fn setup(s: &mut AppState, waker: rune::Waker) {
     }
 }
 
+const UPDATE_CHECK_MIN_SECS: f64 = 0.70;
+
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
 
     if let Ok(mut slot) = s.update_slot.try_lock()
         && let Some(status) = slot.take()
     {
+        if let Some(started) = s.update_check_started_at
+            && now < started + UPDATE_CHECK_MIN_SECS
+        {
+            s.update_pending_status = Some(status);
+            tx.wake_at(started + UPDATE_CHECK_MIN_SECS);
+        } else {
+            s.update_check_started_at = None;
+            s.update_pending_status = None;
+            s.update_status = status;
+            changed = true;
+        }
+    }
+
+    if let Some(started) = s.update_check_started_at
+        && now >= started + UPDATE_CHECK_MIN_SECS
+        && let Some(status) = s.update_pending_status.take()
+    {
+        s.update_check_started_at = None;
         s.update_status = status;
         changed = true;
     }

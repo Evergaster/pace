@@ -1,9 +1,9 @@
 use rune::text_input;
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Align, Anim, Color, Cursor, Curve, Drag, Easing, El, HasPopup, Icon, Key, KeyEvent, Phase,
-    ScrollSpec, Shadow, Side, Span, Spring, SpringPair, Transition, Tx, Vec2, col, el, icon, rich,
-    row, rule, text,
+    Align, Anim, Color, Cursor, Curve, Drag, Easing, El, HasPopup, Icon, Key, KeyEvent, LoopSpec,
+    Phase, ScrollSpec, Shadow, Side, Span, Spring, SpringPair, Transition, Tx, Vec2, col, el, icon,
+    rich, row, rule, text,
 };
 
 use crate::AppState;
@@ -130,8 +130,8 @@ fn mono_tnum(sp: &SettingsPal, size: f32, weight: f32) -> TextStyle {
 }
 
 fn tactile(e: El) -> El {
-    e.press_scale(0.97)
-        .press_motion(Curve::tween(0.10, EASE_OUT), Curve::tween(0.14, EASE_OUT))
+    e.press_scale(0.985)
+        .press_motion(Curve::tween(0.06, EASE_OUT), Curve::tween(0.09, EASE_OUT))
 }
 
 fn matches_query(query: &str, terms: &[&str]) -> bool {
@@ -238,28 +238,26 @@ fn dropdown_trigger(
         _ => dd_id,
     };
 
-    tactile(
-        row()
-            .key(key)
-            .h(28.0)
-            .px(10.0)
-            .radius(6.0)
-            .items_center()
-            .role("button")
-            .has_popup(HasPopup::Listbox)
-            .label_static(dd_name)
-            .a11y_value(label.to_owned())
-            .fill(if open { sp.layer3 } else { sp.layer2 })
-            .box_shadow(ring_in(if open {
-                sp.border_strong
-            } else {
-                sp.border_base
-            }))
-            .hover(sp.layer3)
-            .cursor(Cursor::Pointer)
-            .child(inner),
-    )
-    .on_press(move |s: &mut AppState, _tx: &mut Tx| s.toggle_settings_dropdown(dd_id))
+    row()
+        .key(key)
+        .h(28.0)
+        .px(10.0)
+        .radius(6.0)
+        .items_center()
+        .role("button")
+        .has_popup(HasPopup::Listbox)
+        .label_static(dd_name)
+        .a11y_value(label.to_owned())
+        .fill(if open { sp.layer3 } else { sp.layer2 })
+        .box_shadow(ring_in(if open {
+            sp.border_strong
+        } else {
+            sp.border_base
+        }))
+        .hover(sp.layer3)
+        .cursor(Cursor::Pointer)
+        .child(inner)
+        .on_press(move |s: &mut AppState, _tx: &mut Tx| s.toggle_settings_dropdown(dd_id))
 }
 
 /// Visual radio preview card:
@@ -2150,31 +2148,65 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     }
                 };
 
-                let check_btn = tactile(
-                    el().key("about-check-updates")
-                        .px(10.0)
-                        .h(28.0)
-                        .radius(6.0)
-                        .center()
-                        .cursor(Cursor::Pointer)
-                        .fill(sp.layer2)
-                        .box_shadow(ring_in(sp.border_base))
-                        .hover_fill(sp.hover)
-                        .transition(Transition::none())
+                let is_checking = s.update_status == crate::updater::UpdateStatus::Checking;
+                let check_base = row()
+                    .key("about-check-updates")
+                    .min_w(112.0)
+                    .px(12.0)
+                    .h(28.0)
+                    .gap(7.0)
+                    .radius(6.0)
+                    .center()
+                    .role("button")
+                    .aria_disabled(is_checking)
+                    .fill(sp.layer2)
+                    .box_shadow(ring_in(sp.border_base))
+                    .transition(Transition::none());
+
+                let check_btn = if is_checking {
+                    let spinner = el()
+                        .key("about-check-spinner")
+                        .role("progressbar")
+                        .label_static("Checking for updates")
+                        .size(13.0, 13.0)
                         .child(
-                            text(update_btn_label)
-                                .font(mono(&sp, 11.5, 500.0))
-                                .color(sp.ink)
-                                .nowrap(),
+                            icon(&icons::LOADER_RING, 13.0)
+                                .absolute(0.0, 0.0)
+                                .color(sp.muted)
+                                .opacity(0.25),
                         )
-                        .on_press(move |s: &mut AppState, _tx: &mut Tx| {
-                            if let Some(url) = &update_url {
-                                crate::updater::open_url(url);
-                            } else {
-                                s.check_updates_now();
-                            }
-                        }),
-                );
+                        .child(
+                            icon(&icons::LOADER_ARC, 13.0)
+                                .absolute(0.0, 0.0)
+                                .color(sp.ink)
+                                .looping(LoopSpec::rotation(0.85).essential(true)),
+                        );
+                    check_base.cursor(Cursor::Default).child(spinner).child(
+                        text(update_btn_label)
+                            .font(mono(&sp, 11.5, 500.0))
+                            .color(sp.muted)
+                            .nowrap(),
+                    )
+                } else {
+                    tactile(
+                        check_base
+                            .cursor(Cursor::Pointer)
+                            .hover_fill(sp.hover)
+                            .child(
+                                text(update_btn_label)
+                                    .font(mono(&sp, 11.5, 500.0))
+                                    .color(sp.ink)
+                                    .nowrap(),
+                            )
+                            .on_press(move |s: &mut AppState, tx: &mut Tx| {
+                                if let Some(url) = &update_url {
+                                    crate::updater::open_url(url);
+                                } else {
+                                    s.check_updates_manual(tx);
+                                }
+                            }),
+                    )
+                };
 
                 let whats_new_btn = tactile(
                     el().key("about-whats-new")

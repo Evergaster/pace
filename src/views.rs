@@ -24,8 +24,8 @@ const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
 pub const TITLEBAR_HEIGHT: f32 = 40.0;
 
 fn tactile(e: El) -> El {
-    e.press_scale(0.97)
-        .press_motion(Curve::tween(0.10, EASE_OUT), Curve::tween(0.14, EASE_OUT))
+    e.press_scale(0.985)
+        .press_motion(Curve::tween(0.06, EASE_OUT), Curve::tween(0.09, EASE_OUT))
 }
 
 #[derive(Clone, Debug)]
@@ -207,20 +207,18 @@ fn win_control_btn(
     theme: &Theme,
     on_press: fn(&mut AppState, &mut Tx),
 ) -> El {
-    tactile(
-        el().key(key)
-            .size(28.0, 28.0)
-            .radius(14.0)
-            .center()
-            .cursor(Cursor::Pointer)
-            .label(label)
-            .fill(Color::TRANSPARENT)
-            .hover_fill(hover_fill)
-            .hover_group_pointer()
-            .transition(Transition::none())
-            .child(icon(ic, 16.0).color(theme.text_muted).group_color(hover_fg))
-            .on_press(on_press),
-    )
+    el().key(key)
+        .size(28.0, 28.0)
+        .radius(14.0)
+        .center()
+        .cursor(Cursor::Pointer)
+        .label(label)
+        .fill(Color::TRANSPARENT)
+        .hover_fill(hover_fill)
+        .hover_group_pointer()
+        .transition(Transition::none())
+        .child(icon(ic, 16.0).color(theme.text_muted).group_color(hover_fg))
+        .on_press(on_press)
 }
 
 fn window_controls_bar(theme: &Theme, show_buttons: bool, maximized: bool) -> El {
@@ -437,7 +435,7 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                                 ),
                         ),
                 )
-                .child(tactile(
+                .child(
                     el().key("changelog-close")
                         .size(26.0, 26.0)
                         .radius(13.0)
@@ -455,7 +453,7 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                                 .group_color(theme.text),
                         )
                         .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx)),
-                )),
+                ),
         )
         .child(list)
         .child(
@@ -573,7 +571,7 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                                 .color(theme.text),
                         ),
                 )
-                .child(tactile(
+                .child(
                     el().key("update-toast-close")
                         .size(22.0, 22.0)
                         .radius(11.0)
@@ -591,7 +589,7 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                                 .group_color(theme.text),
                         )
                         .on_press(|s: &mut AppState, tx: &mut Tx| s.dismiss_update_popup(tx)),
-                )),
+                ),
         )
         .child(
             row()
@@ -704,7 +702,7 @@ fn mode_button(
     let mut lbl = text(label.to_owned()).font(style).color(fg).nowrap();
     if interactive {
         lbl = lbl.group_color(hover_fg);
-        return tactile(b.child(lbl));
+        return b.child(lbl);
     }
     b.child(lbl)
 }
