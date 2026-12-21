@@ -156,14 +156,66 @@ pub static WINDOW_CLOSE: Icon = Icon {
     body: r#"<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
 };
 
-pub static LOADER_RING: Icon = Icon {
-    name: "pace-loader-ring",
-    view: 16.0,
-    body: r#"<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2" fill="none"/>"#,
-};
-
-pub static LOADER_ARC: Icon = Icon {
-    name: "pace-loader-arc",
-    view: 16.0,
-    body: r#"<path d="M8 2A6 6 0 0 1 13.258 10.89" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#,
-};
+/// 12 radial spokes matching the classic Apple/iOS spinner (clockwise from 12 o'clock).
+pub static SPINNER_SPOKES: [Icon; 12] = [
+    Icon {
+        name: "pace-spoke-0",
+        view: 24.0,
+        body: r#"<path d="M12.00 6.40L12.00 1.60" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-1",
+        view: 24.0,
+        body: r#"<path d="M14.80 7.15L17.20 2.99" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-2",
+        view: 24.0,
+        body: r#"<path d="M16.85 9.20L21.01 6.80" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-3",
+        view: 24.0,
+        body: r#"<path d="M17.60 12.00L22.40 12.00" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-4",
+        view: 24.0,
+        body: r#"<path d="M16.85 14.80L21.01 17.20" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-5",
+        view: 24.0,
+        body: r#"<path d="M14.80 16.85L17.20 21.01" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-6",
+        view: 24.0,
+        body: r#"<path d="M12.00 17.60L12.00 22.40" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-7",
+        view: 24.0,
+        body: r#"<path d="M9.20 16.85L6.80 21.01" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-8",
+        view: 24.0,
+        body: r#"<path d="M7.15 14.80L2.99 17.20" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-9",
+        view: 24.0,
+        body: r#"<path d="M6.40 12.00L1.60 12.00" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-10",
+        view: 24.0,
+        body: r#"<path d="M7.15 9.20L2.99 6.80" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+    Icon {
+        name: "pace-spoke-11",
+        view: 24.0,
+        body: r#"<path d="M9.20 7.15L6.80 2.99" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>"#,
+    },
+];

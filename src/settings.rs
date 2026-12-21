@@ -1,8 +1,8 @@
 use rune::text_input;
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Align, Anim, Color, Cursor, Drag, El, HasPopup, Icon, Key, KeyEvent, LoopSpec, Phase,
-    ScrollSpec, Shadow, Side, Span, Transition, Tx, Vec2, col, el, icon, rich, row, rule, text,
+    Align, Anim, Color, Cursor, Drag, El, HasPopup, Icon, Key, KeyEvent, Phase, ScrollSpec, Shadow,
+    Side, Span, Transition, Tx, Vec2, col, el, icon, rich, row, rule, text,
 };
 
 use crate::AppState;
@@ -2301,23 +2301,12 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     .transition(Transition::none());
 
                 let check_btn = if is_checking {
-                    let spinner = el()
-                        .key("about-check-spinner")
-                        .role("progressbar")
-                        .label_static("Checking for updates")
-                        .size(13.0, 13.0)
-                        .child(
-                            icon(&icons::LOADER_RING, 13.0)
-                                .absolute(0.0, 0.0)
-                                .color(sp.muted)
-                                .opacity(0.25),
-                        )
-                        .child(
-                            icon(&icons::LOADER_ARC, 13.0)
-                                .absolute(0.0, 0.0)
-                                .color(sp.ink)
-                                .looping(LoopSpec::rotation(0.85).essential(true)),
-                        );
+                    let spinner = motion::spinner(
+                        "about-check-spinner",
+                        "Checking for updates",
+                        13.0,
+                        sp.ink,
+                    );
                     check_base.cursor(Cursor::Default).child(
                         row()
                             .key("about-check-content-checking")

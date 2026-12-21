@@ -1,4 +1,8 @@
-use rune::{Color, Cursor, Curve, Easing, El, Shadow, Spring, SpringPair, Tx, el};
+use rune::{
+    Color, Cursor, Curve, Cycle, Easing, El, LoopSpec, Shadow, Spring, SpringPair, Tx, el, icon,
+};
+
+use crate::icons;
 
 pub const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
 
@@ -25,6 +29,42 @@ pub const PB_CROWN_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.24, 0.18), Spring::new(0.12, 0.0));
 pub const STATUS_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(STATUS_FADE_SECS, 0.0), Spring::new(0.08, 0.0));
+
+const CLASSIC_SPINNER_STOPS: &[(f32, f32)] = &[
+    (0.00, 1.00),
+    (0.18, 0.72),
+    (0.42, 0.36),
+    (0.75, 0.16),
+    (0.92, 0.16),
+    (1.00, 1.00),
+];
+
+/// Default app-wide 12-spoke classic radial spinner (no `layer-effects` or rotation layers).
+pub fn spinner(key: &'static str, label: &'static str, size: f32, color: Color) -> El {
+    let mut ring = el()
+        .key(key)
+        .role("progressbar")
+        .label_static(label)
+        .size(size, size);
+
+    for (i, spoke) in icons::SPINNER_SPOKES.iter().enumerate() {
+        let cycle = Cycle {
+            period: 0.96,
+            phase: i as f32 / 12.0,
+            stops: CLASSIC_SPINNER_STOPS,
+            still: 0.6,
+            fps: Cycle::DISPLAY_RATE,
+        };
+        ring = ring.child(
+            icon(spoke, size)
+                .absolute(0.0, 0.0)
+                .color(color)
+                .looping(LoopSpec::cycle(cycle).essential(true)),
+        );
+    }
+
+    ring
+}
 
 /// Crisp, restrained press scale shared by action buttons across the app.
 pub fn tactile(e: El) -> El {
