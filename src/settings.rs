@@ -247,7 +247,13 @@ fn dropdown_trigger(
 /// Visual radio preview card:
 /// recessed `bg` frame, miniature typing arena fading smoothly into the label,
 /// 2 pt neutral border when selected, and an inset 16 pt check badge with a `bg` halo.
-fn caret_card(style: CaretStyle, label: &str, selected: bool, sp: &SettingsPal) -> El {
+fn caret_card(
+    style: CaretStyle,
+    label: &str,
+    selected: bool,
+    char_width_ratio: f32,
+    sp: &SettingsPal,
+) -> El {
     const CARD_W: f32 = 114.0;
     const WINDOW_H: f32 = 52.0;
 
@@ -256,7 +262,7 @@ fn caret_card(style: CaretStyle, label: &str, selected: bool, sp: &SettingsPal) 
     let rest = "uick";
     let full = format!("{typed}{active}{rest}");
     let fs = 11.0_f32;
-    let char_w = fs * 0.60;
+    let char_w = fs * char_width_ratio;
     let lh = 16.0_f32;
     let t_style = mono(sp, fs, 400.0).lh(lh);
     let spans = vec![
@@ -1233,18 +1239,21 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     CaretStyle::Line,
                     "Line",
                     s.config.caret_style == CaretStyle::Line,
+                    s.char_width_ratio,
                     &sp,
                 ))
                 .child(caret_card(
                     CaretStyle::Block,
                     "Block",
                     s.config.caret_style == CaretStyle::Block,
+                    s.char_width_ratio,
                     &sp,
                 ))
                 .child(caret_card(
                     CaretStyle::Underline,
                     "Underline",
                     s.config.caret_style == CaretStyle::Underline,
+                    s.char_width_ratio,
                     &sp,
                 )),
             wrap_rows,
