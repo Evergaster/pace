@@ -1,6 +1,6 @@
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Anim, ChromeInsets, Color, Curve, Cursor, Easing, El, Icon, MotionBlur, MotionIntent,
+    Anim, ChromeInsets, Color, Cursor, Curve, Easing, El, Icon, MotionBlur, MotionIntent,
     ScrollSpec, Shadow, Span, Spring, Transition, Tx, col, el, icon, rich, row, spacer, text,
 };
 
@@ -8,7 +8,9 @@ use std::borrow::Cow;
 
 use crate::chart::result_chart_view;
 use crate::config::{CaretStyle, TextAlign};
-use crate::engine::{Engine, EngineState, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
+use crate::engine::{
+    Engine, EngineState, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
+};
 use crate::fonts;
 use crate::heatmap::heatmap_view;
 use crate::icons;
@@ -22,10 +24,8 @@ const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
 pub const TITLEBAR_HEIGHT: f32 = 40.0;
 
 fn tactile(e: El) -> El {
-    e.press_scale(0.97).press_motion(
-        Curve::tween(0.10, EASE_OUT),
-        Curve::tween(0.14, EASE_OUT),
-    )
+    e.press_scale(0.97)
+        .press_motion(Curve::tween(0.10, EASE_OUT), Curve::tween(0.14, EASE_OUT))
 }
 
 #[derive(Clone, Debug)]
@@ -218,11 +218,7 @@ fn win_control_btn(
             .hover_fill(hover_fill)
             .hover_group_pointer()
             .transition(Transition::none())
-            .child(
-                icon(ic, 16.0)
-                    .color(theme.text_muted)
-                    .group_color(hover_fg),
-            )
+            .child(icon(ic, 16.0).color(theme.text_muted).group_color(hover_fg))
             .on_press(on_press),
     )
 }
@@ -292,7 +288,8 @@ pub fn app_view(
 ) -> El {
     let t = s.theme();
     let win_w = window_size.0.max(640.0);
-    let show_controls = cfg!(target_os = "linux") && insets.leading <= 0.0 && insets.trailing <= 0.0;
+    let show_controls =
+        cfg!(target_os = "linux") && insets.leading <= 0.0 && insets.trailing <= 0.0;
     let body = match s.page {
         Page::Typing | Page::Results => {
             let is_typing = s.page == Page::Typing;
@@ -385,13 +382,7 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                 .w_full()
                 .gap(10.0)
                 .items_start()
-                .child(
-                    el().w(5.0)
-                        .h(5.0)
-                        .radius(2.5)
-                        .mt(6.0)
-                        .fill(theme.accent),
-                )
+                .child(el().w(5.0).h(5.0).radius(2.5).mt(6.0).fill(theme.accent))
                 .child(
                     text(item)
                         .grow(1.0)
@@ -446,27 +437,25 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                                 ),
                         ),
                 )
-                .child(
-                    tactile(
-                        el().key("changelog-close")
-                            .size(26.0, 26.0)
-                            .radius(13.0)
-                            .center()
-                            .role("button")
-                            .label_static("Close what's new")
-                            .cursor(Cursor::Pointer)
-                            .fill(Color::TRANSPARENT)
-                            .hover_fill(theme.card_hover_bg)
-                            .hover_group_pointer()
-                            .transition(Transition::none())
-                            .child(
-                                icon(&icons::WINDOW_CLOSE, 13.0)
-                                    .color(theme.text_muted)
-                                    .group_color(theme.text),
-                            )
-                            .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx)),
-                    ),
-                ),
+                .child(tactile(
+                    el().key("changelog-close")
+                        .size(26.0, 26.0)
+                        .radius(13.0)
+                        .center()
+                        .role("button")
+                        .label_static("Close what's new")
+                        .cursor(Cursor::Pointer)
+                        .fill(Color::TRANSPARENT)
+                        .hover_fill(theme.card_hover_bg)
+                        .hover_group_pointer()
+                        .transition(Transition::none())
+                        .child(
+                            icon(&icons::WINDOW_CLOSE, 13.0)
+                                .color(theme.text_muted)
+                                .group_color(theme.text),
+                        )
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx)),
+                )),
         )
         .child(list)
         .child(
@@ -513,26 +502,24 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                             s.set_show_changelog(!s.config.show_changelog);
                         }),
                 )
-                .child(
-                    tactile(
-                        el().key("changelog-ok")
-                            .px(14.0)
-                            .h(30.0)
-                            .radius(6.0)
-                            .center()
-                            .cursor(Cursor::Pointer)
-                            .fill(theme.accent)
-                            .hover_fill(theme.accent.alpha(0.88))
-                            .transition(Transition::none())
-                            .child(
-                                text("Got it")
-                                    .font(fonts::style(font, 12.0, 600.0))
-                                    .color(theme.accent_fg)
-                                    .nowrap(),
-                            )
-                            .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx)),
-                    ),
-                ),
+                .child(tactile(
+                    el().key("changelog-ok")
+                        .px(14.0)
+                        .h(30.0)
+                        .radius(6.0)
+                        .center()
+                        .cursor(Cursor::Pointer)
+                        .fill(theme.accent)
+                        .hover_fill(theme.accent.alpha(0.88))
+                        .transition(Transition::none())
+                        .child(
+                            text("Got it")
+                                .font(fonts::style(font, 12.0, 600.0))
+                                .color(theme.accent_fg)
+                                .nowrap(),
+                        )
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.close_changelog(tx)),
+                )),
         )
         .on_press(|_: &mut AppState, _tx: &mut Tx| {});
 
@@ -577,39 +564,32 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                     row()
                         .gap(8.0)
                         .items_center()
-                        .child(
-                            el().w(7.0)
-                                .h(7.0)
-                                .radius(3.5)
-                                .fill(theme.accent),
-                        )
+                        .child(el().w(7.0).h(7.0).radius(3.5).fill(theme.accent))
                         .child(
                             text(format!("v{} available", info.version))
                                 .font(fonts::style(font, 12.0, 600.0).lh(16.0))
                                 .color(theme.text),
                         ),
                 )
-                .child(
-                    tactile(
-                        el().key("update-toast-close")
-                            .size(22.0, 22.0)
-                            .radius(11.0)
-                            .center()
-                            .role("button")
-                            .label_static("Dismiss update notification")
-                            .cursor(Cursor::Pointer)
-                            .fill(Color::TRANSPARENT)
-                            .hover_fill(theme.card_hover_bg)
-                            .hover_group_pointer()
-                            .transition(Transition::none())
-                            .child(
-                                icon(&icons::WINDOW_CLOSE, 12.0)
-                                    .color(theme.text_muted)
-                                    .group_color(theme.text),
-                            )
-                            .on_press(|s: &mut AppState, tx: &mut Tx| s.dismiss_update_popup(tx)),
-                    ),
-                ),
+                .child(tactile(
+                    el().key("update-toast-close")
+                        .size(22.0, 22.0)
+                        .radius(11.0)
+                        .center()
+                        .role("button")
+                        .label_static("Dismiss update notification")
+                        .cursor(Cursor::Pointer)
+                        .fill(Color::TRANSPARENT)
+                        .hover_fill(theme.card_hover_bg)
+                        .hover_group_pointer()
+                        .transition(Transition::none())
+                        .child(
+                            icon(&icons::WINDOW_CLOSE, 12.0)
+                                .color(theme.text_muted)
+                                .group_color(theme.text),
+                        )
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.dismiss_update_popup(tx)),
+                )),
         )
         .child(
             row()
@@ -617,63 +597,59 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                 .gap(8.0)
                 .items_center()
                 .justify_between()
-                .child(
-                    tactile(
-                        el().key("update-toast-copy")
-                            .px(9.0)
-                            .h(26.0)
-                            .radius(5.0)
-                            .center()
-                            .cursor(Cursor::Pointer)
-                            .fill(theme.card_hover_bg)
-                            .box_shadow(modal_ring(theme.border.alpha(0.8)))
-                            .hover_fill(theme.border.alpha(0.45))
-                            .transition(Transition::none())
-                            .child(
-                                text(if copied {
-                                    "copied"
-                                } else if copy_failed {
-                                    "no clipboard"
-                                } else {
-                                    "pace update"
-                                })
-                                    .font(fonts::style(font, 11.0, 500.0))
-                                    .color(if copied {
-                                        theme.accent
-                                    } else if copy_failed {
-                                        theme.error
-                                    } else {
-                                        theme.text
-                                    })
-                                    .nowrap(),
-                            )
-                            .on_press(|s: &mut AppState, tx: &mut Tx| s.copy_update_command(tx)),
-                    ),
-                )
-                .child(
-                    tactile(
-                        el().key("update-toast-notes")
-                            .px(8.0)
-                            .h(26.0)
-                            .radius(5.0)
-                            .center()
-                            .cursor(Cursor::Pointer)
-                            .fill(Color::TRANSPARENT)
-                            .hover_fill(theme.card_hover_bg)
-                            .hover_group_pointer()
-                            .transition(Transition::none())
-                            .child(
-                                text("notes")
-                                    .font(fonts::style(font, 11.0, 500.0))
-                                    .color(theme.text_muted)
-                                    .group_color(theme.text)
-                                    .nowrap(),
-                            )
-                            .on_press(move |_: &mut AppState, _tx: &mut Tx| {
-                                crate::updater::open_url(&release_url);
-                            }),
-                    ),
-                ),
+                .child(tactile(
+                    el().key("update-toast-copy")
+                        .px(9.0)
+                        .h(26.0)
+                        .radius(5.0)
+                        .center()
+                        .cursor(Cursor::Pointer)
+                        .fill(theme.card_hover_bg)
+                        .box_shadow(modal_ring(theme.border.alpha(0.8)))
+                        .hover_fill(theme.border.alpha(0.45))
+                        .transition(Transition::none())
+                        .child(
+                            text(if copied {
+                                "copied"
+                            } else if copy_failed {
+                                "no clipboard"
+                            } else {
+                                "pace update"
+                            })
+                            .font(fonts::style(font, 11.0, 500.0))
+                            .color(if copied {
+                                theme.accent
+                            } else if copy_failed {
+                                theme.error
+                            } else {
+                                theme.text
+                            })
+                            .nowrap(),
+                        )
+                        .on_press(|s: &mut AppState, tx: &mut Tx| s.copy_update_command(tx)),
+                ))
+                .child(tactile(
+                    el().key("update-toast-notes")
+                        .px(8.0)
+                        .h(26.0)
+                        .radius(5.0)
+                        .center()
+                        .cursor(Cursor::Pointer)
+                        .fill(Color::TRANSPARENT)
+                        .hover_fill(theme.card_hover_bg)
+                        .hover_group_pointer()
+                        .transition(Transition::none())
+                        .child(
+                            text("notes")
+                                .font(fonts::style(font, 11.0, 500.0))
+                                .color(theme.text_muted)
+                                .group_color(theme.text)
+                                .nowrap(),
+                        )
+                        .on_press(move |_: &mut AppState, _tx: &mut Tx| {
+                            crate::updater::open_url(&release_url);
+                        }),
+                )),
         )
 }
 
@@ -686,7 +662,11 @@ fn mode_button(
     ic: Option<&'static Icon>,
     (font, theme): (Family, &Theme),
 ) -> El {
-    let fg = if active { theme.accent } else { theme.text_muted };
+    let fg = if active {
+        theme.accent
+    } else {
+        theme.text_muted
+    };
     let hover_fg = if active { theme.accent } else { theme.text };
     let weight = if active { 600.0 } else { 500.0 };
     let mut b = row()
@@ -696,7 +676,11 @@ fn mode_button(
         .gap(5.0)
         .radius(4.0)
         .items_center()
-        .cursor(if interactive { Cursor::Pointer } else { Cursor::Default });
+        .cursor(if interactive {
+            Cursor::Pointer
+        } else {
+            Cursor::Default
+        });
     if interactive {
         b = b.hover_group_pointer();
     }
@@ -781,8 +765,10 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     if interactive {
         punc_btn = punc_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_punctuation(tx));
         num_btn = num_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.toggle_numbers(tx));
-        words_btn = words_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Words, tx));
-        time_btn = time_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Time, tx));
+        words_btn =
+            words_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Words, tx));
+        time_btn =
+            time_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.set_mode(TestMode::Time, tx));
     }
 
     let mods_group = mode_group_pill("mode-group-mods", theme)
@@ -806,7 +792,8 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
                 (font, theme),
             );
             if interactive {
-                btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx));
+                btn =
+                    btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_word_limit(limit, tx));
             }
             limits_group = limits_group.child(btn);
         }
@@ -823,7 +810,8 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
                 (font, theme),
             );
             if interactive {
-                btn = btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx));
+                btn =
+                    btn.on_press(move |s: &mut AppState, tx: &mut Tx| s.set_time_limit(limit, tx));
             }
             limits_group = limits_group.child(btn);
         }
@@ -845,16 +833,16 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let font_size = s.config.effective_font_size();
     let font = s.active_family;
     let ratio = s.char_width_ratio;
-    let cache: Cow<'_, LayoutCache> = if s
-        .layout_cache
-        .matches(&s.engine, font_size, arena_w, s.config.text_align, ratio)
-    {
-        Cow::Borrowed(&s.layout_cache)
-    } else {
-        let mut fresh = LayoutCache::default();
-        fresh.ensure(&s.engine, font_size, arena_w, s.config.text_align, ratio);
-        Cow::Owned(fresh)
-    };
+    let cache: Cow<'_, LayoutCache> =
+        if s.layout_cache
+            .matches(&s.engine, font_size, arena_w, s.config.text_align, ratio)
+        {
+            Cow::Borrowed(&s.layout_cache)
+        } else {
+            let mut fresh = LayoutCache::default();
+            fresh.ensure(&s.engine, font_size, arena_w, s.config.text_align, ratio);
+            Cow::Owned(fresh)
+        };
     let is_idle = s.engine.state == EngineState::Idle;
     let is_failed = s.engine.state == EngineState::Failed;
 
@@ -1038,12 +1026,20 @@ fn typing_canvas(
                                 } else {
                                     theme.error
                                 };
-                                spans.push(Span::new(cs, content.len()).color(col).underline(theme.error));
+                                spans.push(
+                                    Span::new(cs, content.len())
+                                        .color(col)
+                                        .underline(theme.error),
+                                );
                             }
                             if w.has_overflow() {
                                 let os = content.len();
                                 content.push_str(w.overflow_str());
-                                spans.push(Span::new(os, content.len()).color(theme.overflow).underline(theme.error));
+                                spans.push(
+                                    Span::new(os, content.len())
+                                        .color(theme.overflow)
+                                        .underline(theme.error),
+                                );
                             }
                         }
                     } else if w_idx == cur_idx {
@@ -1120,7 +1116,11 @@ fn typing_canvas(
                             if w.has_overflow() {
                                 let os = content.len();
                                 content.push_str(w.overflow_str());
-                                spans.push(Span::new(os, content.len()).color(theme.overflow).underline(theme.error));
+                                spans.push(
+                                    Span::new(os, content.len())
+                                        .color(theme.overflow)
+                                        .underline(theme.error),
+                                );
                             }
                         }
                         if w_idx < line.end_word {
@@ -1142,7 +1142,12 @@ fn typing_canvas(
                                 spans.push(Span::new(cs, ce).color(col));
                             } else {
                                 if ci == typed_len && s.config.caret_style == CaretStyle::Block {
-                                    block_char = Some((tc, lx + (char_offset + ci) as f32 * char_w, ly, typed_len));
+                                    block_char = Some((
+                                        tc,
+                                        lx + (char_offset + ci) as f32 * char_w,
+                                        ly,
+                                        typed_len,
+                                    ));
                                 }
                                 spans.push(Span::new(cs, ce).color(theme.text_muted));
                             }
@@ -1188,8 +1193,20 @@ fn typing_canvas(
     if caret_active {
         let (cx, cy, cw, ch, cr) = match s.config.caret_style {
             CaretStyle::Line => (target_caret_x, target_caret_y + 2.0, 3.0, line_h - 4.0, 1.5),
-            CaretStyle::Block => (target_caret_x, target_caret_y + 2.0, char_w, line_h - 4.0, 3.0),
-            CaretStyle::Underline => (target_caret_x, target_caret_y + line_h - 5.0, char_w, 3.0, 1.5),
+            CaretStyle::Block => (
+                target_caret_x,
+                target_caret_y + 2.0,
+                char_w,
+                line_h - 4.0,
+                3.0,
+            ),
+            CaretStyle::Underline => (
+                target_caret_x,
+                target_caret_y + line_h - 5.0,
+                char_w,
+                3.0,
+                1.5,
+            ),
         };
         let smooth_running = s.config.smooth_caret && s.engine.state == EngineState::Running;
         let caret_anim: Anim = if smooth_running {
@@ -1360,7 +1377,9 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         "{}/{}/{}/{}",
         chars.correct, chars.incorrect, chars.extra, chars.missed
     );
-    let val_style = fonts::style(font, 30.0, 600.0).lh(34.0).features("'tnum' 1");
+    let val_style = fonts::style(font, 30.0, 600.0)
+        .lh(34.0)
+        .features("'tnum' 1");
 
     // Monkeytype secondary stats row: no divider, all primary values in theme accent, left-aligned.
     let secondary_row = row()
@@ -1370,10 +1389,34 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_start()
         .justify_between()
         .child(type_box)
-        .child(mt_stat_col("raw", &raw_wpm.to_string(), val_style, font, theme))
-        .child(mt_stat_col("characters", &chars_str, val_style, font, theme))
-        .child(mt_stat_col("consistency", &format!("{con}%"), val_style, font, theme))
-        .child(mt_stat_col("time", &format_result_time(elapsed), val_style, font, theme));
+        .child(mt_stat_col(
+            "raw",
+            &raw_wpm.to_string(),
+            val_style,
+            font,
+            theme,
+        ))
+        .child(mt_stat_col(
+            "characters",
+            &chars_str,
+            val_style,
+            font,
+            theme,
+        ))
+        .child(mt_stat_col(
+            "consistency",
+            &format!("{con}%"),
+            val_style,
+            font,
+            theme,
+        ))
+        .child(mt_stat_col(
+            "time",
+            &format_result_time(elapsed),
+            val_style,
+            font,
+            theme,
+        ));
 
     let has_errors = !err_words.is_empty();
     let practice_tip = if has_errors {
@@ -1470,10 +1513,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         );
     }
 
-    let mut page_content = col()
-        .w(content_w)
-        .gap(24.0)
-        .items_center();
+    let mut page_content = col().w(content_w).gap(24.0).items_center();
     if let Some(msg) = &s.toast_msg {
         page_content = page_content.child(
             el().key("results-toast").child(
@@ -1505,18 +1545,15 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                 .gap(12.0)
                                 .items_start()
                                 .child(
-                                    col()
-                                        .gap(2.0)
-                                        .child(wpm_header)
-                                        .child(
-                                            text(net_wpm.to_string())
-                                                .font(
-                                                    fonts::style(font, 64.0, 700.0)
-                                                        .lh(66.0)
-                                                        .features("'tnum' 1"),
-                                                )
-                                                .color(theme.accent),
-                                        ),
+                                    col().gap(2.0).child(wpm_header).child(
+                                        text(net_wpm.to_string())
+                                            .font(
+                                                fonts::style(font, 64.0, 700.0)
+                                                    .lh(66.0)
+                                                    .features("'tnum' 1"),
+                                            )
+                                            .color(theme.accent),
+                                    ),
                                 )
                                 .child(
                                     col()
@@ -1581,7 +1618,11 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let streak_str = format!(
         "{} {}",
         ov.current_streak_days,
-        if ov.current_streak_days == 1 { "day" } else { "days" }
+        if ov.current_streak_days == 1 {
+            "day"
+        } else {
+            "days"
+        }
     );
     let streak_sub = format!("best {}", ov.best_streak_days);
 
@@ -1698,15 +1739,50 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .radius(10.0)
         .fill(theme.surface.alpha(0.32))
         .items_center()
-        .child(vital_col("best wpm", &(ov.best_wpm.round() as i32).to_string(), None, theme.accent, font, theme))
+        .child(vital_col(
+            "best wpm",
+            &(ov.best_wpm.round() as i32).to_string(),
+            None,
+            theme.accent,
+            font,
+            theme,
+        ))
         .child(v_sep())
-        .child(vital_col("tests", &ov.total_tests.to_string(), None, theme.text, font, theme))
+        .child(vital_col(
+            "tests",
+            &ov.total_tests.to_string(),
+            None,
+            theme.text,
+            font,
+            theme,
+        ))
         .child(v_sep())
-        .child(vital_col("time typing", &time_str, None, theme.text, font, theme))
+        .child(vital_col(
+            "time typing",
+            &time_str,
+            None,
+            theme.text,
+            font,
+            theme,
+        ))
         .child(v_sep())
-        .child(vital_col("words typed", &words_str, None, theme.text, font, theme))
+        .child(vital_col(
+            "words typed",
+            &words_str,
+            None,
+            theme.text,
+            font,
+            theme,
+        ))
         .child(v_sep())
-        .child(vital_col("streak", &streak_str, Some(&streak_sub), theme.text, font, theme));
+        .child(vital_col(
+            "streak",
+            &streak_str,
+            Some(&streak_sub),
+            theme.text,
+            font,
+            theme,
+        ));
 
     // Monkeytype-style 2-group personal bests (words | time).
     let peak_pb = snap
@@ -1714,8 +1790,16 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .iter()
         .map(|p| p.wpm)
         .fold(0.0_f64, f64::max);
-    let words_pbs: Vec<_> = snap.personal_bests.iter().filter(|p| p.mode == "words").collect();
-    let time_pbs: Vec<_> = snap.personal_bests.iter().filter(|p| p.mode == "time").collect();
+    let words_pbs: Vec<_> = snap
+        .personal_bests
+        .iter()
+        .filter(|p| p.mode == "words")
+        .collect();
+    let time_pbs: Vec<_> = snap
+        .personal_bests
+        .iter()
+        .filter(|p| p.mode == "time")
+        .collect();
     let pb_group = |title: &str, items: Vec<&crate::stats::PersonalBestItem>| {
         let mut r = row().w_full().gap(8.0);
         for pb in items {
@@ -1749,7 +1833,11 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     )
                     .child(
                         text(val)
-                            .font(fonts::style(font, 26.0, 800.0).lh(30.0).features("'tnum' 1"))
+                            .font(
+                                fonts::style(font, 26.0, 800.0)
+                                    .lh(30.0)
+                                    .features("'tnum' 1"),
+                            )
                             .color(if is_top {
                                 theme.accent
                             } else if has_pb {
@@ -1993,14 +2081,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     } else {
                         theme.surface.alpha(0.7)
                     })
-                    .border(
-                        1.0,
-                        if active {
-                            theme.accent
-                        } else {
-                            theme.border
-                        },
-                    )
+                    .border(1.0, if active { theme.accent } else { theme.border })
                     .hover(if active {
                         theme.accent
                     } else {
@@ -2111,23 +2192,62 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 hr = hr.border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.035));
             }
             hist_section = hist_section.child(
-                hr.child(hist_cell(&format_local_short(item.timestamp), 148.0, theme.text_subtle, 400.0, false, font))
-                    .child(hist_cell(&mode_str, 104.0, theme.text, 500.0, false, font))
-                    .child(hist_cell(&(item.wpm.round() as i32).to_string(), 68.0, theme.accent, 700.0, true, font))
-                    .child(hist_cell(&(item.raw_wpm.round() as i32).to_string(), 64.0, theme.text_subtle, 400.0, true, font))
-                    .child(hist_cell(&format!("{:.0}%", item.accuracy), 68.0, theme.text, 500.0, true, font))
-                    .child(hist_cell(&format!("{:.0}%", item.consistency), 68.0, theme.text_subtle, 400.0, true, font))
-                    .child(
-                        el().w(150.0).grow(1.0).justify_end().child(
-                            rich(chars_str, c_spans)
-                                .font(fonts::style(font, 12.5, 500.0).features("'tnum' 1"))
-                                .nowrap(),
-                        ),
+                hr.child(hist_cell(
+                    &format_local_short(item.timestamp),
+                    148.0,
+                    theme.text_subtle,
+                    400.0,
+                    false,
+                    font,
+                ))
+                .child(hist_cell(&mode_str, 104.0, theme.text, 500.0, false, font))
+                .child(hist_cell(
+                    &(item.wpm.round() as i32).to_string(),
+                    68.0,
+                    theme.accent,
+                    700.0,
+                    true,
+                    font,
+                ))
+                .child(hist_cell(
+                    &(item.raw_wpm.round() as i32).to_string(),
+                    64.0,
+                    theme.text_subtle,
+                    400.0,
+                    true,
+                    font,
+                ))
+                .child(hist_cell(
+                    &format!("{:.0}%", item.accuracy),
+                    68.0,
+                    theme.text,
+                    500.0,
+                    true,
+                    font,
+                ))
+                .child(hist_cell(
+                    &format!("{:.0}%", item.consistency),
+                    68.0,
+                    theme.text_subtle,
+                    400.0,
+                    true,
+                    font,
+                ))
+                .child(
+                    el().w(150.0).grow(1.0).justify_end().child(
+                        rich(chars_str, c_spans)
+                            .font(fonts::style(font, 12.5, 500.0).features("'tnum' 1"))
+                            .nowrap(),
                     ),
+                ),
             );
         }
         if snap.total_filtered > s.history_limit as i32 {
-            let label = format!("load more ({} of {})", snap.history.len(), snap.total_filtered);
+            let label = format!(
+                "load more ({} of {})",
+                snap.history.len(),
+                snap.total_filtered
+            );
             hist_section = hist_section.child(
                 el().w_full().pt(12.0).center().child(
                     tactile(
@@ -2165,26 +2285,24 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     if let Some(err) = s.stats.last_error() {
         page = page.child(
-            el().key("stats-storage-error")
-                .pt(8.0)
-                .child(
-                    text(err.to_owned())
-                        .font(fonts::style(font, 12.0, 500.0))
-                        .color(theme.error),
-                ),
+            el().key("stats-storage-error").pt(8.0).child(
+                text(err.to_owned())
+                    .font(fonts::style(font, 12.0, 500.0))
+                    .color(theme.error),
+            ),
         );
     }
 
     if let Some(msg) = &s.toast_msg {
-        let is_err = msg.starts_with("Failed") || msg.starts_with("Result not saved") || msg.starts_with("Database");
+        let is_err = msg.starts_with("Failed")
+            || msg.starts_with("Result not saved")
+            || msg.starts_with("Database");
         page = page.child(
-            el().key("stats-toast")
-                .pt(8.0)
-                .child(
-                    text(msg.clone())
-                        .font(fonts::style(font, 12.0, 500.0))
-                        .color(if is_err { theme.error } else { theme.accent }),
-                ),
+            el().key("stats-toast").pt(8.0).child(
+                text(msg.clone())
+                    .font(fonts::style(font, 12.0, 500.0))
+                    .color(if is_err { theme.error } else { theme.accent }),
+            ),
         );
     }
 
@@ -2217,7 +2335,14 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     )
 }
 
-fn vital_col(label: &str, value: &str, sub: Option<&str>, color: Color, font: Family, theme: &Theme) -> El {
+fn vital_col(
+    label: &str,
+    value: &str,
+    sub: Option<&str>,
+    color: Color,
+    font: Family,
+    theme: &Theme,
+) -> El {
     let mut c = col()
         .grow(1.0)
         .min_w(0.0)
@@ -2230,7 +2355,11 @@ fn vital_col(label: &str, value: &str, sub: Option<&str>, color: Color, font: Fa
         )
         .child(
             text(value.to_owned())
-                .font(fonts::style(font, 26.0, 800.0).lh(30.0).features("'tnum' 1"))
+                .font(
+                    fonts::style(font, 26.0, 800.0)
+                        .lh(30.0)
+                        .features("'tnum' 1"),
+                )
                 .color(color),
         );
     if let Some(sub_text) = sub {
@@ -2256,7 +2385,14 @@ fn hist_hdr(label: &str, width: f32, align_end: bool, font: Family, theme: &Them
     )
 }
 
-fn hist_cell(val: &str, width: f32, color: Color, weight: f32, align_end: bool, font: Family) -> El {
+fn hist_cell(
+    val: &str,
+    width: f32,
+    color: Color,
+    weight: f32,
+    align_end: bool,
+    font: Family,
+) -> El {
     let mut cell = el().w(width).grow(1.0);
     if align_end {
         cell = cell.justify_end();
@@ -2298,7 +2434,11 @@ fn result_icon_btn(
         .role("button")
         .label_static(hint)
         .aria_disabled(disabled)
-        .cursor(if disabled { Cursor::Default } else { Cursor::Pointer });
+        .cursor(if disabled {
+            Cursor::Default
+        } else {
+            Cursor::Pointer
+        });
     if disabled {
         btn = btn
             .opacity(0.28)
@@ -2328,12 +2468,54 @@ fn app_footer(key: &'static str, win_w: f32, interactive: bool, font: Family, th
     let theme_label = theme.name.to_lowercase();
     let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
 
-    let mut palette_btn = footer_link("footer-palette", &icons::COMMAND, "palette", interactive, font, theme);
-    let mut stats_btn = footer_link("footer-stats", &icons::CHART, "stats", interactive, font, theme);
-    let mut settings_btn = footer_link("footer-settings", &icons::SETTINGS, "settings", interactive, font, theme);
-    let mut shortcuts_btn = footer_link("footer-shortcuts", &icons::KEYBOARD, "shortcuts", interactive, font, theme);
-    let mut theme_btn = footer_link("footer-theme", &icons::PALETTE, &theme_label, interactive, font, theme);
-    let mut version_btn = footer_link("footer-version", &icons::GIT_BRANCH, &version_label, interactive, font, theme);
+    let mut palette_btn = footer_link(
+        "footer-palette",
+        &icons::COMMAND,
+        "palette",
+        interactive,
+        font,
+        theme,
+    );
+    let mut stats_btn = footer_link(
+        "footer-stats",
+        &icons::CHART,
+        "stats",
+        interactive,
+        font,
+        theme,
+    );
+    let mut settings_btn = footer_link(
+        "footer-settings",
+        &icons::SETTINGS,
+        "settings",
+        interactive,
+        font,
+        theme,
+    );
+    let mut shortcuts_btn = footer_link(
+        "footer-shortcuts",
+        &icons::KEYBOARD,
+        "shortcuts",
+        interactive,
+        font,
+        theme,
+    );
+    let mut theme_btn = footer_link(
+        "footer-theme",
+        &icons::PALETTE,
+        &theme_label,
+        interactive,
+        font,
+        theme,
+    );
+    let mut version_btn = footer_link(
+        "footer-version",
+        &icons::GIT_BRANCH,
+        &version_label,
+        interactive,
+        font,
+        theme,
+    );
 
     if interactive {
         palette_btn = palette_btn.on_press(|s: &mut AppState, tx: &mut Tx| s.open_palette(tx));
@@ -2395,7 +2577,11 @@ fn footer_link(
         .gap(6.0)
         .radius(4.0)
         .items_center()
-        .cursor(if interactive { Cursor::Pointer } else { Cursor::Default });
+        .cursor(if interactive {
+            Cursor::Pointer
+        } else {
+            Cursor::Default
+        });
     if interactive {
         r = r.hover_group_pointer();
         ic_el = ic_el.group_color(theme.text);

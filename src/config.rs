@@ -309,9 +309,7 @@ impl Config {
                         self.window_maximized = b;
                     }
                 }
-                ("Sound", "click")
-                    if matches!(val, "off" | "nk_creams" | "akko_lavenders") =>
-                {
+                ("Sound", "click") if matches!(val, "off" | "nk_creams" | "akko_lavenders") => {
                     self.sound_click = val.to_owned();
                 }
                 ("Sound", "volume") => {
@@ -345,8 +343,12 @@ impl Config {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create config directory {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "Failed to create config directory {}: {e}",
+                parent.display()
+            )
+        })?;
         let ini = format!(
             "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
             self.theme_id,

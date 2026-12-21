@@ -4,12 +4,8 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const SUPPORTED_LANGUAGES: [&str; 4] = [
-    "english_200",
-    "english_1k",
-    "english_5k",
-    "english_10k",
-];
+pub const SUPPORTED_LANGUAGES: [&str; 4] =
+    ["english_200", "english_1k", "english_5k", "english_10k"];
 
 pub const WORD_LIMITS: [usize; 4] = [10, 25, 50, 100];
 pub const TIME_LIMITS: [usize; 4] = [15, 30, 60, 120];
@@ -19,7 +15,9 @@ const DICT_1K: &str = include_str!("../assets/words/english_1k.txt");
 const DICT_5K: &str = include_str!("../assets/words/english_5k.txt");
 const DICT_10K: &str = include_str!("../assets/words/english_10k.txt");
 
-const FALLBACK_DICT: [&str; 8] = ["the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog"];
+const FALLBACK_DICT: [&str; 8] = [
+    "the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog",
+];
 
 static CACHE_200: OnceLock<Vec<&'static str>> = OnceLock::new();
 static CACHE_1K: OnceLock<Vec<&'static str>> = OnceLock::new();
@@ -586,7 +584,8 @@ impl Engine {
             return false;
         }
         if let Some(start) = self.start_time {
-            return now.saturating_duration_since(start) >= Duration::from_secs(self.mode_limit as u64);
+            return now.saturating_duration_since(start)
+                >= Duration::from_secs(self.mode_limit as u64);
         }
         false
     }

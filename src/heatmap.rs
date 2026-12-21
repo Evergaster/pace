@@ -1,10 +1,10 @@
 use rune::tok::Family;
 use rune::{El, Shape, col, el, row, text};
 
+use crate::AppState;
 use crate::fonts;
 use crate::stats::DayActivityItem;
 use crate::theme::Theme;
-use crate::AppState;
 
 const MONTH_NAMES: [&str; 13] = [
     "", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
@@ -37,7 +37,12 @@ pub fn heatmap_view(
         for w in 0..52 {
             for r in 0..7 {
                 shape = shape.rounded_rect(
-                    [LEFT_M + w as f32 * step, TOP_M + r as f32 * step, cell_size, cell_size],
+                    [
+                        LEFT_M + w as f32 * step,
+                        TOP_M + r as f32 * step,
+                        cell_size,
+                        cell_size,
+                    ],
                     rad,
                     muted.alpha(0.16),
                 );
@@ -155,8 +160,10 @@ pub fn heatmap_view(
             }
         });
 
-    let footer_left = el().h(16.0).items_center().child(
-        if let Some(msg) = hover_text {
+    let footer_left = el()
+        .h(16.0)
+        .items_center()
+        .child(if let Some(msg) = hover_text {
             text(msg)
                 .font(fonts::style(font, 11.0, 500.0).features("'tnum' 1"))
                 .color(theme.text_subtle)
@@ -164,8 +171,7 @@ pub fn heatmap_view(
             text("hover a square to inspect")
                 .font(fonts::style(font, 10.5, 400.0))
                 .color(theme.text_subtle.alpha(0.45))
-        },
-    );
+        });
 
     col()
         .key("stats-heatmap")
@@ -202,9 +208,17 @@ pub fn heatmap_view(
                     row()
                         .gap(8.0)
                         .items_center()
-                        .child(text("less").font(fonts::style(font, 10.5, 400.0)).color(theme.text_subtle.alpha(0.75)))
+                        .child(
+                            text("less")
+                                .font(fonts::style(font, 10.5, 400.0))
+                                .color(theme.text_subtle.alpha(0.75)),
+                        )
                         .child(el().size(56.0, 13.0).shape(legend_shape))
-                        .child(text("more").font(fonts::style(font, 10.5, 400.0)).color(theme.text_subtle.alpha(0.75))),
+                        .child(
+                            text("more")
+                                .font(fonts::style(font, 10.5, 400.0))
+                                .color(theme.text_subtle.alpha(0.75)),
+                        ),
                 ),
         )
 }

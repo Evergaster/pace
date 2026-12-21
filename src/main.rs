@@ -187,7 +187,9 @@ impl AppState {
     }
 
     pub fn arena_width(&self) -> f32 {
-        (self.window_w - 160.0).min(self.config.test_width.pixels()).max(420.0)
+        (self.window_w - 160.0)
+            .min(self.config.test_width.pixels())
+            .max(420.0)
     }
 
     pub fn refresh_layout(&mut self) {
@@ -317,7 +319,9 @@ impl AppState {
                 self.next_tick_at = Some(due);
                 tx.wake_after(delay);
             }
-            EngineState::Failed if self.page == Page::Typing && !self.palette_open && !self.changelog_open => {
+            EngineState::Failed
+                if self.page == Page::Typing && !self.palette_open && !self.changelog_open =>
+            {
                 self.caret_visible = false;
                 self.next_blink_at = None;
                 self.next_tick_at = None;
@@ -836,7 +840,11 @@ impl AppState {
     }
 
     pub fn set_ui_scale(&mut self, percent: u32) {
-        let val = if percent == 0 { 0 } else { percent.clamp(75, 200) };
+        let val = if percent == 0 {
+            0
+        } else {
+            percent.clamp(75, 200)
+        };
         self.config.ui_scale = val;
         self.save_config();
     }
@@ -1187,10 +1195,12 @@ fn scene_results(s: &mut AppState) {
         let step_ms = (i as u64) * 520;
         for (j, c) in word.chars().enumerate() {
             let ch = if i == 2 && j == 0 { 'x' } else { c };
-            s.engine.handle_key_at(ch, t0 + Duration::from_millis(step_ms + j as u64 * 70));
+            s.engine
+                .handle_key_at(ch, t0 + Duration::from_millis(step_ms + j as u64 * 70));
         }
         if i + 1 < s.engine.words.len() {
-            s.engine.handle_key_at(' ', t0 + Duration::from_millis(step_ms + 420));
+            s.engine
+                .handle_key_at(' ', t0 + Duration::from_millis(step_ms + 420));
         }
         s.engine.tick_at(t0 + Duration::from_millis(step_ms + 500));
     }
@@ -1210,9 +1220,11 @@ fn scene_typing_wrap(s: &mut AppState) {
         let step_ms = (i as u64) * 400;
         for (j, c) in word.chars().enumerate() {
             let ch = if i == 3 && j == 1 { 'z' } else { c };
-            s.engine.handle_key_at(ch, t0 + Duration::from_millis(step_ms + j as u64 * 50));
+            s.engine
+                .handle_key_at(ch, t0 + Duration::from_millis(step_ms + j as u64 * 50));
         }
-        s.engine.handle_key_at(' ', t0 + Duration::from_millis(step_ms + 320));
+        s.engine
+            .handle_key_at(' ', t0 + Duration::from_millis(step_ms + 320));
     }
     // Type half of the active word plus an extra overflow character on a previous word check
     if let Some(cur) = s.engine.current_word() {

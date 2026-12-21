@@ -96,7 +96,10 @@ pub fn list_system_mono_fonts() -> Vec<String> {
             return parsed;
         }
     }
-    FALLBACK_MONO_FONTS.iter().map(|s| (*s).to_owned()).collect()
+    FALLBACK_MONO_FONTS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
 }
 
 fn escape_fc_value(name: &str) -> String {
@@ -116,10 +119,16 @@ fn build_fc_match_query(family: &str) -> Option<String> {
         return None;
     }
     // Reject names composed solely of fontconfig delimiter punctuation.
-    if clean.chars().all(|c| matches!(c, ':' | '=' | ',' | '-' | '\\')) {
+    if clean
+        .chars()
+        .all(|c| matches!(c, ':' | '=' | ',' | '-' | '\\'))
+    {
         return None;
     }
-    Some(format!("{}:spacing=100:style=Regular", escape_fc_value(&clean)))
+    Some(format!(
+        "{}:spacing=100:style=Regular",
+        escape_fc_value(&clean)
+    ))
 }
 
 fn match_font_file(query: &str) -> Option<String> {

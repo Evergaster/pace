@@ -1,10 +1,10 @@
 use rune::tok::Family;
 use rune::{Anim, Color, El, LineCap, Path, Shape, StrokeStyle, Transition, col, el, row, text};
 
+use crate::AppState;
 use crate::engine::TimelineSample;
 use crate::fonts;
 use crate::theme::Theme;
-use crate::AppState;
 
 const LEFT_M: f32 = 38.0;
 const RIGHT_M: f32 = 28.0;
@@ -54,8 +54,20 @@ fn spline_path(pts: &[[f32; 2]], min_y: f32, max_y: f32) -> Path {
 }
 
 fn error_mark(s: Shape, cx: f32, cy: f32, r: f32, color: Color) -> Shape {
-    s.line([cx - r, cy - r], [cx + r, cy + r], 1.9, LineCap::Round, color)
-        .line([cx + r, cy - r], [cx - r, cy + r], 1.9, LineCap::Round, color)
+    s.line(
+        [cx - r, cy - r],
+        [cx + r, cy + r],
+        1.9,
+        LineCap::Round,
+        color,
+    )
+    .line(
+        [cx + r, cy - r],
+        [cx - r, cy + r],
+        1.9,
+        LineCap::Round,
+        color,
+    )
 }
 
 fn circle_fill(mut s: Shape, cx: f32, cy: f32, r: f32, color: Color) -> Shape {
@@ -117,7 +129,13 @@ pub fn result_chart_view(
     for g in 0..=num_grid {
         let y = baseline_y - (g as f32 / num_grid as f32) * plot_h;
         let alpha = if g == 0 { 0.16 } else { 0.07 };
-        shape = shape.line([LEFT_M, y], [LEFT_M + plot_w, y], 1.0, LineCap::Butt, subtle.alpha(alpha));
+        shape = shape.line(
+            [LEFT_M, y],
+            [LEFT_M + plot_w, y],
+            1.0,
+            LineCap::Butt,
+            subtle.alpha(alpha),
+        );
     }
 
     // Subtle vertical gridlines aligned with x ticks.
@@ -132,7 +150,13 @@ pub fn result_chart_view(
     for sec in min_sec..=max_sec {
         if (sec - min_sec).is_multiple_of(tick_step) || sec == min_sec || sec == max_sec {
             let x = sample_x(sec, min_sec, max_sec, plot_inner_w);
-            shape = shape.line([x, TOP_M], [x, baseline_y], 1.0, LineCap::Butt, subtle.alpha(0.055));
+            shape = shape.line(
+                [x, TOP_M],
+                [x, baseline_y],
+                1.0,
+                LineCap::Butt,
+                subtle.alpha(0.055),
+            );
         }
     }
 
@@ -154,10 +178,8 @@ pub fn result_chart_view(
         let mut net_pts = Vec::with_capacity(samples.len());
         for s in samples {
             let x = sample_x(s.second, min_sec, max_sec, plot_inner_w);
-            let yr = (baseline_y - (s.raw_wpm / max_wpm) as f32 * plot_h)
-                .clamp(TOP_M, baseline_y);
-            let yn = (baseline_y - (s.wpm / max_wpm) as f32 * plot_h)
-                .clamp(TOP_M, baseline_y);
+            let yr = (baseline_y - (s.raw_wpm / max_wpm) as f32 * plot_h).clamp(TOP_M, baseline_y);
+            let yn = (baseline_y - (s.wpm / max_wpm) as f32 * plot_h).clamp(TOP_M, baseline_y);
             raw_pts.push([x, yr]);
             net_pts.push([x, yn]);
         }
@@ -233,10 +255,8 @@ pub fn result_chart_view(
     if let Some(idx) = hovered_idx.filter(|&i| i < samples.len()) {
         let s = samples[idx];
         let hx = sample_x(s.second, min_sec, max_sec, plot_inner_w);
-        let hy_net = (baseline_y - (s.wpm / max_wpm) as f32 * plot_h)
-            .clamp(TOP_M, baseline_y);
-        let hy_raw = (baseline_y - (s.raw_wpm / max_wpm) as f32 * plot_h)
-            .clamp(TOP_M, baseline_y);
+        let hy_net = (baseline_y - (s.wpm / max_wpm) as f32 * plot_h).clamp(TOP_M, baseline_y);
+        let hy_raw = (baseline_y - (s.raw_wpm / max_wpm) as f32 * plot_h).clamp(TOP_M, baseline_y);
         let ch_path = Path::new().move_to([hx, TOP_M]).line_to([hx, baseline_y]);
         let ch_style = StrokeStyle::new().with_dash_array([2.5, 3.0]);
         shape = shape.stroke_path_styled(&ch_path, 1.0, &ch_style, subtle.alpha(0.45));
@@ -315,7 +335,11 @@ pub fn result_chart_view(
                 .absolute(0.0, y - 6.0)
                 .child(
                     text(val.to_string())
-                        .font(fonts::style(font, 10.0, 400.0).lh(12.0).features("'tnum' 1"))
+                        .font(
+                            fonts::style(font, 10.0, 400.0)
+                                .lh(12.0)
+                                .features("'tnum' 1"),
+                        )
                         .color(subtle.alpha(0.7))
                         .nowrap(),
                 ),
@@ -333,7 +357,11 @@ pub fn result_chart_view(
                 .absolute(LEFT_M + plot_w + 8.0, y - 6.0)
                 .child(
                     text(e.to_string())
-                        .font(fonts::style(font, 10.0, 400.0).lh(12.0).features("'tnum' 1"))
+                        .font(
+                            fonts::style(font, 10.0, 400.0)
+                                .lh(12.0)
+                                .features("'tnum' 1"),
+                        )
                         .color(subtle.alpha(0.65))
                         .nowrap(),
                 ),
@@ -351,7 +379,11 @@ pub fn result_chart_view(
                     .absolute(x - 14.0, baseline_y + 8.0)
                     .child(
                         text(sec.to_string())
-                            .font(fonts::style(font, 10.0, 400.0).lh(12.0).features("'tnum' 1"))
+                            .font(
+                                fonts::style(font, 10.0, 400.0)
+                                    .lh(12.0)
+                                    .features("'tnum' 1"),
+                            )
                             .color(subtle.alpha(0.65))
                             .nowrap(),
                     ),
@@ -368,16 +400,16 @@ pub fn result_chart_view(
                 .center()
                 .absolute(LEFT_M, pill_y)
                 .child(
-                    el().px(6.0)
-                        .py(2.0)
-                        .radius(3.0)
-                        .fill(subtle)
-                        .child(
-                            text(format!("PB: {pb_wpm:.2}"))
-                                .font(fonts::style(font, 10.0, 600.0).lh(12.0).features("'tnum' 1"))
-                                .color(theme.subtle_fg)
-                                .nowrap(),
-                        ),
+                    el().px(6.0).py(2.0).radius(3.0).fill(subtle).child(
+                        text(format!("PB: {pb_wpm:.2}"))
+                            .font(
+                                fonts::style(font, 10.0, 600.0)
+                                    .lh(12.0)
+                                    .features("'tnum' 1"),
+                            )
+                            .color(theme.subtle_fg)
+                            .nowrap(),
+                    ),
                 ),
         );
     }

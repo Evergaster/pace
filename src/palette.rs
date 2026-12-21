@@ -4,7 +4,9 @@ use rune::{
 };
 
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, TestWidth, TextAlign};
-use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
+use crate::engine::{
+    SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
+};
 use crate::fonts;
 use crate::icons;
 use crate::theme::themes;
@@ -106,8 +108,12 @@ impl CommandItem {
     pub fn is_active(&self, s: &AppState) -> bool {
         match self.action {
             CommandAction::SetTheme(id) => s.config.theme_id == id,
-            CommandAction::SetWordLimit(l) => s.engine.mode == TestMode::Words && s.engine.mode_limit == l,
-            CommandAction::SetTimeLimit(l) => s.engine.mode == TestMode::Time && s.engine.mode_limit == l,
+            CommandAction::SetWordLimit(l) => {
+                s.engine.mode == TestMode::Words && s.engine.mode_limit == l
+            }
+            CommandAction::SetTimeLimit(l) => {
+                s.engine.mode == TestMode::Time && s.engine.mode_limit == l
+            }
             CommandAction::SetLanguage(lang) => s.engine.language == lang,
             CommandAction::TogglePunctuation => s.engine.punctuation_enabled,
             CommandAction::ToggleNumbers => s.engine.numbers_enabled,
@@ -181,7 +187,10 @@ pub fn build_commands() -> Vec<CommandItem> {
         ("lang-english-200", "200 common English words (Monkeytype)"),
         ("lang-english-1k", "1000 common English words (Monkeytype)"),
         ("lang-english-5k", "5000 common English words (Monkeytype)"),
-        ("lang-english-10k", "~10,000 common English words (Monkeytype)"),
+        (
+            "lang-english-10k",
+            "~10,000 common English words (Monkeytype)",
+        ),
     ];
     for (code, (id, desc)) in SUPPORTED_LANGUAGES.iter().zip(lang_meta) {
         items.push(CommandItem {
@@ -238,7 +247,10 @@ pub fn build_commands() -> Vec<CommandItem> {
         });
     }
 
-    for (on, id, label) in [(true, "caret-smooth-on", "on"), (false, "caret-smooth-off", "off")] {
+    for (on, id, label) in [
+        (true, "caret-smooth-on", "on"),
+        (false, "caret-smooth-off", "off"),
+    ] {
         items.push(CommandItem {
             id,
             title: format!("Smooth caret > {label}"),
@@ -266,7 +278,11 @@ pub fn build_commands() -> Vec<CommandItem> {
 
     let font_meta: [(&str, &str, &str); 5] = [
         ("font-1", "1 (26px)", "Compact typing text size"),
-        ("font-1.25", "1.25 (30px - default)", "Default typing text size"),
+        (
+            "font-1.25",
+            "1.25 (30px - default)",
+            "Default typing text size",
+        ),
         ("font-1.5", "1.5 (36px)", "Large typing text size"),
         ("font-2", "2 (42px)", "Extra large typing text size"),
         ("font-2.5", "2.5 (52px)", "Huge typing text size"),
@@ -282,7 +298,10 @@ pub fn build_commands() -> Vec<CommandItem> {
         });
     }
 
-    for (on, id, label) in [(true, "keytips-show", "show"), (false, "keytips-hide", "hide")] {
+    for (on, id, label) in [
+        (true, "keytips-show", "show"),
+        (false, "keytips-hide", "hide"),
+    ] {
         items.push(CommandItem {
             id,
             title: format!("Shortcut hints > {label}"),
@@ -294,10 +313,30 @@ pub fn build_commands() -> Vec<CommandItem> {
     }
 
     for (align, id, title, desc) in [
-        (TextAlign::Left, "text-align-left", "Left (default)", "Align typing test text to the left"),
-        (TextAlign::Center, "text-align-center", "Center", "Center typing test text horizontally"),
-        (TextAlign::Right, "text-align-right", "Right", "Align typing test text to the right"),
-        (TextAlign::Justify, "text-align-justify", "Justify", "Justify typing test text evenly across lines"),
+        (
+            TextAlign::Left,
+            "text-align-left",
+            "Left (default)",
+            "Align typing test text to the left",
+        ),
+        (
+            TextAlign::Center,
+            "text-align-center",
+            "Center",
+            "Center typing test text horizontally",
+        ),
+        (
+            TextAlign::Right,
+            "text-align-right",
+            "Right",
+            "Align typing test text to the right",
+        ),
+        (
+            TextAlign::Justify,
+            "text-align-justify",
+            "Justify",
+            "Justify typing test text evenly across lines",
+        ),
     ] {
         items.push(CommandItem {
             id,
@@ -310,9 +349,24 @@ pub fn build_commands() -> Vec<CommandItem> {
     }
 
     for (width, id, title, desc) in [
-        (TestWidth::Normal, "test-width-normal", "Normal (960px - default)", "Standard compact typing text width"),
-        (TestWidth::Wide, "test-width-wide", "Wide (1250px)", "Wider typing text area for larger displays"),
-        (TestWidth::Max, "test-width-max", "Max (1600px)", "Maximum typing text width for ultrawide screens"),
+        (
+            TestWidth::Normal,
+            "test-width-normal",
+            "Normal (960px - default)",
+            "Standard compact typing text width",
+        ),
+        (
+            TestWidth::Wide,
+            "test-width-wide",
+            "Wide (1250px)",
+            "Wider typing text area for larger displays",
+        ),
+        (
+            TestWidth::Max,
+            "test-width-max",
+            "Max (1600px)",
+            "Maximum typing text width for ultrawide screens",
+        ),
     ] {
         items.push(CommandItem {
             id,
@@ -325,8 +379,18 @@ pub fn build_commands() -> Vec<CommandItem> {
     }
 
     for (pack, id, title, desc) in [
-        ("nk_creams", "sound-nk-creams", "NK Creams (mechanical)", "Play NovelKeys Cream mechanical switch sound on key press"),
-        ("akko_lavenders", "sound-akko-lavenders", "Akko Lavenders (mechanical)", "Play Akko Lavender Purple mechanical switch sound on key press"),
+        (
+            "nk_creams",
+            "sound-nk-creams",
+            "NK Creams (mechanical)",
+            "Play NovelKeys Cream mechanical switch sound on key press",
+        ),
+        (
+            "akko_lavenders",
+            "sound-akko-lavenders",
+            "Akko Lavenders (mechanical)",
+            "Play Akko Lavender Purple mechanical switch sound on key press",
+        ),
         ("off", "sound-off", "Off", "Disable key click sounds"),
     ] {
         items.push(CommandItem {
@@ -528,11 +592,11 @@ pub fn palette_view(s: &AppState) -> El {
             .child_exit_motion(Anim::INSTANT);
         if matches.is_empty() {
             list = list.child(
-                row()
-                    .w_full()
-                    .px(16.0)
-                    .py(10.0)
-                    .child(text("No matching commands").font(fonts::style(font, 12.5, 400.0)).color(t.text_muted)),
+                row().w_full().px(16.0).py(10.0).child(
+                    text("No matching commands")
+                        .font(fonts::style(font, 12.5, 400.0))
+                        .color(t.text_muted),
+                ),
             );
         } else {
             for (row_idx, &cmd_idx) in matches.iter().enumerate() {
@@ -566,11 +630,9 @@ pub fn palette_view(s: &AppState) -> El {
                     .hover_motion(Anim::INSTANT, Anim::INSTANT)
                     .cursor(Cursor::Pointer)
                     .child(
-                        el().size(12.0, 12.0).center().child(
-                            el().size(8.0, 8.0)
-                                .radius(4.0)
-                                .fill(swatch),
-                        ),
+                        el().size(12.0, 12.0)
+                            .center()
+                            .child(el().size(8.0, 8.0).radius(4.0).fill(swatch)),
                     )
                     .child(
                         text(display_title)
@@ -586,11 +648,7 @@ pub fn palette_view(s: &AppState) -> El {
         }
         card = card
             .pb(6.0)
-            .child(
-                list.scroll(ScrollSpec::default())
-                    .max_h(300.0)
-                    .min_h(0.0),
-            );
+            .child(list.scroll(ScrollSpec::default()).max_h(300.0).min_h(0.0));
     }
 
     el().key("palette-backdrop")

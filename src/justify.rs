@@ -51,7 +51,13 @@ fn line_cost(
     } else {
         target_w - natural
     };
-    let budget = (spaces as f32) * space_w * if delta >= 0.0 { STRETCH_RATIO } else { SHRINK_RATIO };
+    let budget = (spaces as f32)
+        * space_w
+        * if delta >= 0.0 {
+            STRETCH_RATIO
+        } else {
+            SHRINK_RATIO
+        };
 
     if !is_last || natural > target_w {
         if delta < 0.0 {
@@ -90,7 +96,8 @@ fn line_cost(
     };
 
     let strain = if emergency && delta > 0.0 && delta > budget * CUBE_ROOT_OF_TWO + 0.01 {
-        let denom = space_w.max(budget + (target_w * EMERGENCY_STRETCH).min(spaces as f32 * space_w));
+        let denom =
+            space_w.max(budget + (target_w * EMERGENCY_STRETCH).min(spaces as f32 * space_w));
         100.0 * cube(delta / denom)
     } else {
         100.0 * cube(ratio)
@@ -104,11 +111,23 @@ fn line_cost(
         0.0
     };
 
-    let dir_mult = if delta < 0.0 { COMPRESSION_PENALTY } else { 1.0 };
-    Some((1.0 + strain * dir_mult + ending_cost, fitness_class(unbounded)))
+    let dir_mult = if delta < 0.0 {
+        COMPRESSION_PENALTY
+    } else {
+        1.0
+    };
+    Some((
+        1.0 + strain * dir_mult + ending_cost,
+        fitness_class(unbounded),
+    ))
 }
 
-fn solve_pass(word_widths: &[f32], space_w: f32, target_w: f32, emergency: bool) -> Option<Vec<BreakRange>> {
+fn solve_pass(
+    word_widths: &[f32],
+    space_w: f32,
+    target_w: f32,
+    emergency: bool,
+) -> Option<Vec<BreakRange>> {
     let n = word_widths.len();
     let stride = FITNESS_CLASSES;
     let total_states = (n + 1) * stride;
@@ -145,9 +164,15 @@ fn solve_pass(word_widths: &[f32], space_w: f32, target_w: f32, emergency: bool)
                 break;
             }
 
-            let Some((base_demerits, fit)) =
-                line_cost(natural, spaces, space_w, target_w, is_last, is_continued, emergency)
-            else {
+            let Some((base_demerits, fit)) = line_cost(
+                natural,
+                spaces,
+                space_w,
+                target_w,
+                is_last,
+                is_continued,
+                emergency,
+            ) else {
                 continue;
             };
 
@@ -262,7 +287,11 @@ mod tests {
             .take(lines.len().saturating_sub(1))
             .map(|&(s, e, lw)| {
                 let sp = e.saturating_sub(s);
-                if sp > 0 { (target_w - lw) / sp as f32 } else { 0.0 }
+                if sp > 0 {
+                    (target_w - lw) / sp as f32
+                } else {
+                    0.0
+                }
             })
             .fold(0.0_f32, |a, b| a.max(b))
     }
@@ -293,7 +322,8 @@ mod tests {
         let words = [40.0, 40.0, 44.0, 50.0, 60.0, 60.0];
         let kp = break_lines_balanced(&words, space, 200.0);
         let first = kp[0];
-        let delta = balanced_space_add(first.width, 200.0, first.end_word - first.start_word, space);
+        let delta =
+            balanced_space_add(first.width, 200.0, first.end_word - first.start_word, space);
         assert!(
             delta < 0.0 && delta >= -space * SHRINK_RATIO,
             "expected slight negative word spacing, got {delta}"

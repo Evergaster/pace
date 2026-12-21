@@ -1,17 +1,19 @@
 use rune::text_input;
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Align, Anim, Color, Curve, Cursor, Drag, Easing, El, HasPopup, Icon, Key, KeyEvent, Phase,
+    Align, Anim, Color, Cursor, Curve, Drag, Easing, El, HasPopup, Icon, Key, KeyEvent, Phase,
     ScrollSpec, Shadow, Side, Span, Spring, SpringPair, Transition, Tx, Vec2, col, el, icon, rich,
     row, rule, text,
 };
 
+use crate::AppState;
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, PRESET_UI_SCALES, TestWidth, TextAlign};
-use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
+use crate::engine::{
+    SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
+};
 use crate::fonts;
 use crate::icons;
 use crate::theme::{Theme, themes};
-use crate::AppState;
 
 const EASE_OUT: Easing = Easing::cubic(0.23, 1.0, 0.32, 1.0);
 const VOLUME_STOPS: [u32; 5] = [0, 25, 50, 75, 100];
@@ -128,10 +130,8 @@ fn mono_tnum(sp: &SettingsPal, size: f32, weight: f32) -> TextStyle {
 }
 
 fn tactile(e: El) -> El {
-    e.press_scale(0.97).press_motion(
-        Curve::tween(0.10, EASE_OUT),
-        Curve::tween(0.14, EASE_OUT),
-    )
+    e.press_scale(0.97)
+        .press_motion(Curve::tween(0.10, EASE_OUT), Curve::tween(0.14, EASE_OUT))
 }
 
 fn matches_query(query: &str, terms: &[&str]) -> bool {
@@ -188,11 +188,7 @@ fn round_toggle(
         .label_static(a11y_label)
         .checked(on)
         .fill(track_bg)
-        .box_shadow(ring_in(if on {
-            sp.accent
-        } else {
-            sp.border_muted
-        }))
+        .box_shadow(ring_in(if on { sp.accent } else { sp.border_muted }))
         .cursor(Cursor::Pointer)
         .child(
             el().key(format!("{key}-knob"))
@@ -224,9 +220,7 @@ fn dropdown_trigger(
                 .color(sp.ink)
                 .nowrap(),
         )
-        .child(
-            icon(&icons::CHEVRON_DOWN, 13.0).color(if open { sp.ink } else { sp.muted }),
-        );
+        .child(icon(&icons::CHEVRON_DOWN, 13.0).color(if open { sp.ink } else { sp.muted }));
 
     let dd_name = match dd_id {
         "theme" => "Theme",
@@ -308,8 +302,16 @@ fn caret_card(
     let sample = el()
         .w(full.len() as f32 * char_w)
         .h(lh)
-        .child(el().size(bw, bh).radius(br).fill(caret_color).absolute(bx, by))
-        .child(el().absolute(0.0, 0.0).child(rich(full, spans).font(t_style).nowrap()));
+        .child(
+            el().size(bw, bh)
+                .radius(br)
+                .fill(caret_color)
+                .absolute(bx, by),
+        )
+        .child(
+            el().absolute(0.0, 0.0)
+                .child(rich(full, spans).font(t_style).nowrap()),
+        );
 
     let mini_window = col()
         .key("sketch")
@@ -356,19 +358,13 @@ fn caret_card(
         .clip_rounded(8.0)
         .child(sketch_box)
         .child(
-            row()
-                .key("name")
-                .w_full()
-                .px(6.0)
-                .pb(8.0)
-                .center()
-                .child(
-                    text(label.to_owned())
-                        .font(mono(sp, 11.0, if selected { 600.0 } else { 500.0 }))
-                        .color(if selected { sp.ink } else { sp.muted })
-                        .group_color(sp.ink)
-                        .nowrap(),
-                ),
+            row().key("name").w_full().px(6.0).pb(8.0).center().child(
+                text(label.to_owned())
+                    .font(mono(sp, 11.0, if selected { 600.0 } else { 500.0 }))
+                    .color(if selected { sp.ink } else { sp.muted })
+                    .group_color(sp.ink)
+                    .nowrap(),
+            ),
         );
 
     let ring = |k: &'static str, c: Color, w: f32| {
@@ -459,11 +455,11 @@ fn stepped_slider(
             .h(8.0)
             .justify_between(),
         |r, i| {
-            r.child(
-                el().size(8.0, 8.0)
-                    .radius(4.0)
-                    .fill(if i <= clamped { accent } else { sp.marker }),
-            )
+            r.child(el().size(8.0, 8.0).radius(4.0).fill(if i <= clamped {
+                accent
+            } else {
+                sp.marker
+            }))
         },
     );
 
@@ -543,7 +539,11 @@ fn stepped_slider(
             col()
                 .w_full()
                 .gap(4.0)
-                .child(text(title.to_owned()).font(mono(sp, 12.5, 500.0)).color(sp.ink))
+                .child(
+                    text(title.to_owned())
+                        .font(mono(sp, 12.5, 500.0))
+                        .color(sp.ink),
+                )
                 .child(
                     text(desc.to_owned())
                         .font(mono(sp, 11.5, 400.0).lh(17.0))
@@ -667,7 +667,11 @@ fn nav_item(
         .gap(8.0)
         .radius(6.0)
         .items_center()
-        .fill(if active { sp.layer3 } else { Color::TRANSPARENT })
+        .fill(if active {
+            sp.layer3
+        } else {
+            Color::TRANSPARENT
+        })
         .hover(if active { sp.layer3 } else { sp.layer1 })
         .hover_group()
         .hover_motion(Anim::INSTANT, Anim::INSTANT)
@@ -1043,20 +1047,13 @@ fn build_dropdown_menu(
             _ => return None,
         };
 
-    let mut list = col()
-        .w_full()
-        .gap(1.0)
-        .child(
-            el().w_full()
-                .px(8.0)
-                .pt(5.0)
-                .pb(4.0)
-                .child(
-                    text(heading.to_owned())
-                        .font(mono(sp, 11.0, 500.0).lh(14.0))
-                        .color(sp.muted),
-                ),
-        );
+    let mut list = col().w_full().gap(1.0).child(
+        el().w_full().px(8.0).pt(5.0).pb(4.0).child(
+            text(heading.to_owned())
+                .font(mono(sp, 11.0, 500.0).lh(14.0))
+                .color(sp.muted),
+        ),
+    );
     for opt in options {
         list = list.child(opt);
     }
@@ -1065,29 +1062,27 @@ fn build_dropdown_menu(
         "font_family" | "theme" => 212.0,
         _ => 456.0,
     };
-    let menu = col()
-        .key("settings-dd-menu")
-        .w(width)
-        .max_h(max_menu_h)
-        .padding(4.0)
-        .radius(8.0)
-        .fill(sp.layer2)
-        .box_shadow(Shadow {
-            y: 10.0,
-            blur: 28.0,
-            color: sp.drop_shadow,
-            ..Shadow::default()
-        })
-        .box_shadow(ring_out(sp.menu_ring))
-        .origin(1.0, 0.0)
-        .transition(
-            Transition::scale_anchor(0.96, Vec2::new(1.0, 0.0)).springs(SpringPair::new(
-                Spring::new(0.16, 0.0),
-                Spring::new(0.10, 0.0),
-            )),
-        )
-        .on_press(|_: &mut AppState| {})
-        .child(list.scroll(ScrollSpec::default()).shrink().min_h(0.0));
+    let menu =
+        col()
+            .key("settings-dd-menu")
+            .w(width)
+            .max_h(max_menu_h)
+            .padding(4.0)
+            .radius(8.0)
+            .fill(sp.layer2)
+            .box_shadow(Shadow {
+                y: 10.0,
+                blur: 28.0,
+                color: sp.drop_shadow,
+                ..Shadow::default()
+            })
+            .box_shadow(ring_out(sp.menu_ring))
+            .origin(1.0, 0.0)
+            .transition(Transition::scale_anchor(0.96, Vec2::new(1.0, 0.0)).springs(
+                SpringPair::new(Spring::new(0.16, 0.0), Spring::new(0.10, 0.0)),
+            ))
+            .on_press(|_: &mut AppState| {})
+            .child(list.scroll(ScrollSpec::default()).shrink().min_h(0.0));
 
     Some((trigger_key, menu))
 }
@@ -1129,9 +1124,18 @@ fn nearest_stop<const N: usize>(val: u32, stops: [u32; N]) -> usize {
 
 fn font_size_meta(px: u32) -> (&'static str, &'static str) {
     match px {
-        26 => ("Compact", "Fits more words per line across smaller screens."),
-        30 => ("Balanced", "Default reading scale with comfortable line spacing."),
-        36 => ("Large", "Generous glyph clarity for relaxed typing sessions."),
+        26 => (
+            "Compact",
+            "Fits more words per line across smaller screens.",
+        ),
+        30 => (
+            "Balanced",
+            "Default reading scale with comfortable line spacing.",
+        ),
+        36 => (
+            "Large",
+            "Generous glyph clarity for relaxed typing sessions.",
+        ),
         42 => ("Extra large", "High-visibility text for wide displays."),
         _ => ("Focus", "Maximum scale for single-line immersion."),
     }
@@ -1139,7 +1143,10 @@ fn font_size_meta(px: u32) -> (&'static str, &'static str) {
 
 fn volume_meta(pct: u32) -> (&'static str, &'static str) {
     match pct {
-        0 => ("Muted", "Silence keystroke feedback while keeping pack selected."),
+        0 => (
+            "Muted",
+            "Silence keystroke feedback while keeping pack selected.",
+        ),
         25 => ("Quiet", "Subtle tactile clicks for low-noise environments."),
         50 => ("Medium", "Balanced keystroke feedback at half output gain."),
         75 => ("Loud", "Crisp, forward mechanical switch clicks."),
@@ -1184,19 +1191,21 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .caret_color(sp.accent)
         .placeholder("Search", sp.muted.alpha(0.65))
         .on_edit(|s: &mut AppState| &mut s.settings_query)
-        .on_input_key(|s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| match ev.key {
-            Key::Escape => {
-                if s.settings_dropdown.is_some() {
-                    s.close_settings_dropdown();
-                } else if !s.settings_query.text.is_empty() {
-                    s.clear_settings_query(tx);
-                } else {
-                    s.close_settings(tx);
+        .on_input_key(
+            |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| match ev.key {
+                Key::Escape => {
+                    if s.settings_dropdown.is_some() {
+                        s.close_settings_dropdown();
+                    } else if !s.settings_query.text.is_empty() {
+                        s.clear_settings_query(tx);
+                    } else {
+                        s.close_settings(tx);
+                    }
+                    true
                 }
-                true
-            }
-            _ => false,
-        });
+                _ => false,
+            },
+        );
 
     let mut search_row = row()
         .key("settings-search")
@@ -1227,7 +1236,11 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 .label_static("Clear search")
                 .hover(sp.layer3)
                 .cursor(Cursor::Pointer)
-                .child(text("×").font(mono(&sp, 12.0, 500.0).lh(12.0)).color(sp.muted))
+                .child(
+                    text("×")
+                        .font(mono(&sp, 12.0, 500.0).lh(12.0))
+                        .color(sp.muted),
+                )
                 .on_press(|s: &mut AppState, tx: &mut Tx| s.clear_settings_query(tx)),
         );
     }
@@ -1246,7 +1259,11 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             .hover_group()
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
             .cursor(Cursor::Pointer)
-            .child(icon(&icons::ARROW_LEFT, 13.5).color(sp.muted).group_color(sp.ink))
+            .child(
+                icon(&icons::ARROW_LEFT, 13.5)
+                    .color(sp.muted)
+                    .group_color(sp.ink),
+            )
             .child(
                 text("Back to app")
                     .font(mono(&sp, 12.0, 500.0).lh(16.0))
@@ -1339,7 +1356,14 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "row-ui-scale",
             "UI scale",
             "Follow OS text scaling or lock interface zoom",
-            dropdown_trigger("dd-ui-scale", "ui_scale", dd_open("ui_scale"), None, &lbl, &sp),
+            dropdown_trigger(
+                "dd-ui-scale",
+                "ui_scale",
+                dd_open("ui_scale"),
+                None,
+                &lbl,
+                &sp,
+            ),
             &sp,
         )
     };
@@ -1371,7 +1395,14 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "row-text-align",
             "Text align",
             "Horizontal alignment across typing lines",
-            dropdown_trigger("dd-text-align", "text_align", dd_open("text_align"), None, lbl, &sp),
+            dropdown_trigger(
+                "dd-text-align",
+                "text_align",
+                dd_open("text_align"),
+                None,
+                lbl,
+                &sp,
+            ),
             &sp,
         )
     };
@@ -1385,7 +1416,14 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "row-test-width",
             "Test width",
             "Narrower lines reduce eye travel; wider lines show more words",
-            dropdown_trigger("dd-test-width", "test_width", dd_open("test_width"), None, lbl, &sp),
+            dropdown_trigger(
+                "dd-test-width",
+                "test_width",
+                dd_open("test_width"),
+                None,
+                lbl,
+                &sp,
+            ),
             &sp,
         )
     };
@@ -1489,15 +1527,9 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "row-numbers",
             "Numbers",
             "Mix numeric tokens into the typing stream",
-            round_toggle(
-                "tgl-numbers",
-                "Numbers",
-                s.config.numbers,
-                &sp,
-                |s, tx| {
-                    s.toggle_numbers(tx);
-                },
-            ),
+            round_toggle("tgl-numbers", "Numbers", s.config.numbers, &sp, |s, tx| {
+                s.toggle_numbers(tx);
+            }),
             &sp,
         )
     };
@@ -1585,7 +1617,10 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
     let (page_title, page_sub) = if is_searching {
         (
             "Search",
-            format!("Filtering settings for \"{}\"", s.settings_query.text.trim()),
+            format!(
+                "Filtering settings for \"{}\"",
+                s.settings_query.text.trim()
+            ),
         )
     } else {
         match active_cat {
@@ -1676,11 +1711,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             "Reset defaults"
                         })
                         .font(mono(&sp, 11.5, 500.0).lh(16.0))
-                        .color(if s.reset_confirming {
-                            sp.error
-                        } else {
-                            sp.ink
-                        })
+                        .color(if s.reset_confirming { sp.error } else { sp.ink })
                         .nowrap(),
                     ),
             )
@@ -1710,25 +1741,47 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
 
     if is_searching {
         let mut appearance_rows = Vec::new();
-        if matches_query(&raw_query, &["caret", "cursor", "style", "block", "line", "underline"]) {
+        if matches_query(
+            &raw_query,
+            &["caret", "cursor", "style", "block", "line", "underline"],
+        ) {
             appearance_rows.push(caret_row());
         }
-        if matches_query(&raw_query, &["theme", "color", "palette", "dark", "light", theme.name]) {
+        if matches_query(
+            &raw_query,
+            &["theme", "color", "palette", "dark", "light", theme.name],
+        ) {
             appearance_rows.push(theme_row());
             visible_dropdowns.push("theme");
         }
         if matches_query(&raw_query, &["font", "size", "scale", "text", "zoom"]) {
             appearance_rows.push(font_row());
         }
-        if matches_query(&raw_query, &["font", "family", "typeface", "mono", "system", &s.config.font_family]) {
+        if matches_query(
+            &raw_query,
+            &[
+                "font",
+                "family",
+                "typeface",
+                "mono",
+                "system",
+                &s.config.font_family,
+            ],
+        ) {
             appearance_rows.push(font_family_row());
             visible_dropdowns.push("font_family");
         }
-        if matches_query(&raw_query, &["ui", "scale", "zoom", "dpi", "display", "auto"]) {
+        if matches_query(
+            &raw_query,
+            &["ui", "scale", "zoom", "dpi", "display", "auto"],
+        ) {
             appearance_rows.push(ui_scale_row());
             visible_dropdowns.push("ui_scale");
         }
-        if matches_query(&raw_query, &["text", "align", "left", "center", "right", "justify"]) {
+        if matches_query(
+            &raw_query,
+            &["text", "align", "left", "center", "right", "justify"],
+        ) {
             appearance_rows.push(align_row());
             visible_dropdowns.push("text_align");
         }
@@ -1736,14 +1789,27 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             appearance_rows.push(width_row());
             visible_dropdowns.push("test_width");
         }
-        if matches_query(&raw_query, &["smooth", "caret", "cursor", "glide", "animation"]) {
+        if matches_query(
+            &raw_query,
+            &["smooth", "caret", "cursor", "glide", "animation"],
+        ) {
             appearance_rows.push(smooth_row());
         }
-        if matches_query(&raw_query, &["shortcut", "hints", "keytips", "esc", "tab", "hide", "homepage"]) {
+        if matches_query(
+            &raw_query,
+            &[
+                "shortcut", "hints", "keytips", "esc", "tab", "hide", "homepage",
+            ],
+        ) {
             appearance_rows.push(keytips_row());
         }
         if !appearance_rows.is_empty() {
-            groups.push(section_group("grp-appearance", "Appearance", &sp, appearance_rows));
+            groups.push(section_group(
+                "grp-appearance",
+                "Appearance",
+                &sp,
+                appearance_rows,
+            ));
         }
 
         let mut typing_rows = Vec::new();
@@ -1751,7 +1817,10 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             typing_rows.push(mode_row());
             visible_dropdowns.push("mode");
         }
-        if matches_query(&raw_query, &["length", "limit", "duration", "seconds", "count"]) {
+        if matches_query(
+            &raw_query,
+            &["length", "limit", "duration", "seconds", "count"],
+        ) {
             typing_rows.push(limit_row());
             visible_dropdowns.push("limit");
         }
@@ -1759,7 +1828,10 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             typing_rows.push(lang_row());
             visible_dropdowns.push("language");
         }
-        if matches_query(&raw_query, &["punctuation", "comma", "period", "capital", "quotes"]) {
+        if matches_query(
+            &raw_query,
+            &["punctuation", "comma", "period", "capital", "quotes"],
+        ) {
             typing_rows.push(punc_row());
         }
         if matches_query(&raw_query, &["numbers", "digits", "numeric"]) {
@@ -1776,7 +1848,15 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         let mut sound_rows = Vec::new();
         if matches_query(
             &raw_query,
-            &["sound", "audio", "click", "pack", "switch", "creams", "lavenders"],
+            &[
+                "sound",
+                "audio",
+                "click",
+                "pack",
+                "switch",
+                "creams",
+                "lavenders",
+            ],
         ) {
             sound_rows.push(sound_row());
             visible_dropdowns.push("sound");
@@ -1820,9 +1900,12 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     .gap(12.0)
                     .items_center()
                     .child(
-                        text(format!("No settings match \"{}\"", s.settings_query.text.trim()))
-                            .font(mono(&sp, 12.5, 500.0))
-                            .color(sp.ink),
+                        text(format!(
+                            "No settings match \"{}\"",
+                            s.settings_query.text.trim()
+                        ))
+                        .font(mono(&sp, 12.5, 500.0))
+                        .color(sp.ink),
                     )
                     .child(
                         tactile(
@@ -2261,14 +2344,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             .w_full()
             .h_full()
             .child(nav_bar)
-            .child(
-                col()
-                    .w_full()
-                    .px(16.0)
-                    .pt(12.0)
-                    .pb(4.0)
-                    .child(search_row),
-            )
+            .child(col().w_full().px(16.0).pt(12.0).pb(4.0).child(search_row))
             .child(
                 col()
                     .key("settings-scroll")
@@ -2354,18 +2430,14 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             .h_full()
             .scroll(ScrollSpec::default())
             .child(
-                row()
-                    .w_full()
-                    .px(24.0)
-                    .justify_center()
-                    .child(
-                        row()
-                            .w_full()
-                            .max_w(1056.0 - 48.0)
-                            .items_start()
-                            .child(rail)
-                            .child(content_col.ml(content_gap)),
-                    ),
+                row().w_full().px(24.0).justify_center().child(
+                    row()
+                        .w_full()
+                        .max_w(1056.0 - 48.0)
+                        .items_start()
+                        .child(rail)
+                        .child(content_col.ml(content_gap)),
+                ),
             )
     };
 

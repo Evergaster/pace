@@ -296,7 +296,9 @@ fn is_allowed_release_url(url: &str) -> bool {
     let prefix = format!("https://github.com/{REPO}/");
     url.starts_with(&prefix)
         && !url.contains('\\')
-        && !url.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        && !url
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
 }
 
 pub fn parse_latest_release(json: &str) -> Option<ReleaseInfo> {
@@ -450,7 +452,11 @@ impl TempDirGuard {
     fn create(prefix: &str) -> Result<Self, String> {
         let base = env::temp_dir();
         let template = base.join(format!("{prefix}-XXXXXX"));
-        let mut bytes = template.as_os_str().to_string_lossy().into_owned().into_bytes();
+        let mut bytes = template
+            .as_os_str()
+            .to_string_lossy()
+            .into_owned()
+            .into_bytes();
         bytes.push(0);
         // SAFETY: `bytes` is a valid NUL-terminated mutable buffer ending in XXXXXX.
         let ptr = unsafe { libc::mkdtemp(bytes.as_mut_ptr().cast::<libc::c_char>()) };
@@ -483,7 +489,11 @@ struct TempFileGuard {
 impl TempFileGuard {
     fn create(dir: &Path, prefix: &str) -> Result<(Self, File), String> {
         let template = dir.join(format!("{prefix}-XXXXXX"));
-        let mut bytes = template.as_os_str().to_string_lossy().into_owned().into_bytes();
+        let mut bytes = template
+            .as_os_str()
+            .to_string_lossy()
+            .into_owned()
+            .into_bytes();
         bytes.push(0);
         // SAFETY: `bytes` is a valid NUL-terminated mutable buffer ending in XXXXXX.
         let fd = unsafe { libc::mkstemp(bytes.as_mut_ptr().cast::<libc::c_char>()) };
@@ -526,8 +536,8 @@ fn is_dir_writable(dir: &Path) -> bool {
 }
 
 fn open_regular_nofollow(path: &Path) -> Result<File, String> {
-    let meta = fs::symlink_metadata(path)
-        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    let meta =
+        fs::symlink_metadata(path).map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
     if !meta.file_type().is_file() {
         return Err(format!("refusing non-regular file {}", path.display()));
     }
@@ -580,9 +590,29 @@ fn compute_sha256(path: &Path) -> Result<String, String> {
 
 fn escape_desktop_exec_path(exe: &Path) -> String {
     let s = exe.to_string_lossy();
-    let needs_quotes = s
-        .chars()
-        .any(|c| matches!(c, ' ' | '\t' | '\n' | '"' | '\'' | '\\' | '>' | '<' | '~' | '|' | '&' | ';' | '$' | '*' | '?' | '#' | '(' | ')' | '`'));
+    let needs_quotes = s.chars().any(|c| {
+        matches!(
+            c,
+            ' ' | '\t'
+                | '\n'
+                | '"'
+                | '\''
+                | '\\'
+                | '>'
+                | '<'
+                | '~'
+                | '|'
+                | '&'
+                | ';'
+                | '$'
+                | '*'
+                | '?'
+                | '#'
+                | '('
+                | ')'
+                | '`'
+        )
+    });
     if !needs_quotes {
         return s.into_owned();
     }
@@ -628,8 +658,7 @@ fn write_file_atomic(dst: &Path, bytes: &[u8], mode: u32) -> Result<(), String> 
     let parent = dst
         .parent()
         .ok_or_else(|| format!("invalid destination {}", dst.display()))?;
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     let (mut guard, mut file) = TempFileGuard::create(parent, ".pace-asset")?;
     file.write_all(bytes)
         .map_err(|e| format!("cannot write {}: {e}", dst.display()))?;
@@ -639,8 +668,7 @@ fn write_file_atomic(dst: &Path, bytes: &[u8], mode: u32) -> Result<(), String> 
         let _ = fs::set_permissions(guard.path(), fs::Permissions::from_mode(mode));
     }
     drop(file);
-    fs::rename(guard.path(), dst)
-        .map_err(|e| format!("cannot install {}: {e}", dst.display()))?;
+    fs::rename(guard.path(), dst).map_err(|e| format!("cannot install {}: {e}", dst.display()))?;
     guard.disarm();
     Ok(())
 }
@@ -739,8 +767,8 @@ pub fn run_cli_update() -> Result<(), String> {
         return Err("failed to download SHA256SUMS".to_owned());
     }
 
-    let sums = fs::read_to_string(&sums_path)
-        .map_err(|e| format!("failed to read SHA256SUMS: {e}"))?;
+    let sums =
+        fs::read_to_string(&sums_path).map_err(|e| format!("failed to read SHA256SUMS: {e}"))?;
     let expected = expected_sha256(&sums, &asset)
         .ok_or_else(|| format!("checksum entry for {asset} not found"))?;
     let actual = compute_sha256(&archive)?;
@@ -847,7 +875,8 @@ mod tests {
             "tag_name": "v0.2.0",
             "html_url": "https://evil.example/fahadshahbaz/pace/releases/tag/v0.2.0"
         }"#;
-        let info_evil = parse_latest_release(evil_origin).expect("valid release with untrusted url");
+        let info_evil =
+            parse_latest_release(evil_origin).expect("valid release with untrusted url");
         assert_eq!(
             info_evil.html_url,
             "https://github.com/fahadshahbaz/pace/releases/tag/v0.2.0"

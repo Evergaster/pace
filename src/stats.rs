@@ -100,7 +100,10 @@ impl StatsStore {
         if let Some(parent) = path.parent()
             && let Err(err) = fs::create_dir_all(parent)
         {
-            let msg = format!("Failed to create data directory {}: {err}", parent.display());
+            let msg = format!(
+                "Failed to create data directory {}: {err}",
+                parent.display()
+            );
             eprintln!("pace: {msg}");
             return Self {
                 conn: None,
@@ -878,7 +881,10 @@ mod tests {
             conn: Some(conn),
             last_error: None,
         };
-        assert_eq!(store.get_best_wpm_for("words", 25, "english_200", true, false), 0.0);
+        assert_eq!(
+            store.get_best_wpm_for("words", 25, "english_200", true, false),
+            0.0
+        );
         let timeout: i64 = store
             .conn
             .as_ref()
