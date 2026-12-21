@@ -885,23 +885,27 @@ impl AppState {
         self.save_config();
     }
 
-    pub fn set_font_size(&mut self, size: u32) {
-        self.config.font_size = size;
-        self.save_config();
-        self.refresh_layout();
+    pub fn set_font_size(&mut self, size: u32, save: bool) {
+        let (changed, should_save) = apply_font_size(&mut self.config, size, save);
+        if should_save {
+            self.save_config();
+        }
+        if changed {
+            self.refresh_layout();
+        }
     }
 
     pub fn increase_font_size(&mut self) {
         let cur = self.config.effective_font_size();
         if let Some(&next) = PRESET_FONT_SIZES.iter().find(|&&sz| sz > cur) {
-            self.set_font_size(next);
+            self.set_font_size(next, true);
         }
     }
 
     pub fn decrease_font_size(&mut self) {
         let cur = self.config.effective_font_size();
         if let Some(&prev) = PRESET_FONT_SIZES.iter().rev().find(|&&sz| sz < cur) {
-            self.set_font_size(prev);
+            self.set_font_size(prev, true);
         }
     }
 
@@ -926,12 +930,14 @@ impl AppState {
         }
     }
 
-    pub fn set_sound_volume(&mut self, percent: u32) {
-        let vol = (percent as f64 / 100.0).clamp(0.0, 1.0);
-        self.sound.set_volume(vol);
-        self.config.sound_volume = vol;
-        self.save_config();
-        if percent > 0 {
+    pub fn set_sound_volume(&mut self, percent: u32, save: bool) {
+        let mut cur_vol = self.sound.volume;
+        let update = apply_sound_volume(&mut self.config, &mut cur_vol, percent, save);
+        self.sound.set_volume(cur_vol);
+        if update.should_save {
+            self.save_config();
+        }
+        if update.preview_click {
             self.sound.play_click();
         }
     }
@@ -990,6 +996,36 @@ fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let insets = cx.chrome_insets();
     let maximized = cx.is_maximized();
     views::app_view(s, cx.window_size(), system_scale, insets, maximized)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct VolumeUpdate {
+    should_save: bool,
+    preview_click: bool,
+}
+
+fn apply_font_size(config: &mut Config, size: u32, save: bool) -> (bool, bool) {
+    let changed = config.font_size != size;
+    config.font_size = size;
+    (changed, save)
+}
+
+fn apply_sound_volume(
+    config: &mut Config,
+    current_volume: &mut f64,
+    percent: u32,
+    save: bool,
+) -> VolumeUpdate {
+    let clamped = percent.min(100);
+    let vol = clamped as f64 / 100.0;
+    let changed = (*current_volume * 100.0).round() as u32 != clamped
+        || (config.sound_volume * 100.0).round() as u32 != clamped;
+    *current_volume = vol;
+    config.sound_volume = vol;
+    VolumeUpdate {
+        should_save: save,
+        preview_click: changed && clamped > 0,
+    }
 }
 
 fn is_headless_invocation() -> bool {
@@ -1205,7 +1241,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             Key::Command('0') => {
-                s.set_font_size(0);
+                s.set_font_size(0, true);
                 return true;
             }
             _ => {}
@@ -1560,5 +1596,53 @@ mod tests {
         assert_eq!(logical_window_size((0, 720), 1.0), None);
         assert_eq!(logical_window_size((1280, 720), 0.0), None);
         assert_eq!(logical_window_size((1280, 720), f64::NAN), None);
+    }
+
+    #[test]
+    fn deferred_font_size_and_volume_updates_should_only_save_when_requested() {
+        let mut cfg = Config::with_defaults(std::path::PathBuf::from("/tmp/unused-slider.ini"));
+
+        assert_eq!(apply_font_size(&mut cfg, 36, false), (true, false));
+        assert_eq!(cfg.font_size, 36);
+        assert_eq!(apply_font_size(&mut cfg, 36, true), (false, true));
+        assert_eq!(cfg.font_size, 36);
+
+        let mut cur_vol = 0.5;
+        let first_move = apply_sound_volume(&mut cfg, &mut cur_vol, 75, false);
+        assert_eq!(
+            first_move,
+            VolumeUpdate {
+                should_save: false,
+                preview_click: true,
+            }
+        );
+        assert!((cfg.sound_volume - 0.75).abs() < f64::EPSILON);
+
+        let repeated_move = apply_sound_volume(&mut cfg, &mut cur_vol, 75, false);
+        assert_eq!(
+            repeated_move,
+            VolumeUpdate {
+                should_save: false,
+                preview_click: false,
+            }
+        );
+
+        let release = apply_sound_volume(&mut cfg, &mut cur_vol, 75, true);
+        assert_eq!(
+            release,
+            VolumeUpdate {
+                should_save: true,
+                preview_click: false,
+            }
+        );
+
+        let muted = apply_sound_volume(&mut cfg, &mut cur_vol, 0, true);
+        assert_eq!(
+            muted,
+            VolumeUpdate {
+                should_save: true,
+                preview_click: false,
+            }
+        );
     }
 }

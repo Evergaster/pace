@@ -422,7 +422,7 @@ struct SliderSpec<'a> {
 fn stepped_slider(
     spec: SliderSpec<'_>,
     sp: &SettingsPal,
-    on_stop: impl Fn(&mut AppState, usize) + 'static,
+    on_stop: impl Fn(&mut AppState, usize, bool) + 'static,
 ) -> El {
     let SliderSpec {
         key,
@@ -501,13 +501,12 @@ fn stepped_slider(
         .a11y_value(summary_label.to_owned())
         .cursor(Cursor::Pointer)
         .on_drag(move |s: &mut AppState, g: &mut Drag, tx: &mut Tx| {
-            if !matches!(g.phase, Phase::Down | Phase::Move) {
-                return;
-            }
-            tx.instant();
             let x = ((g.x - 8.0) / (g.w - 16.0).max(1.0)).clamp(0.0, 1.0);
             let idx = (x * max_idx as f32).round() as usize;
-            on_stop(s, idx.min(max_idx));
+            let stop_idx = idx.min(max_idx);
+            let save = matches!(g.phase, Phase::Up);
+            tx.instant();
+            on_stop(s, stop_idx, save);
         })
         .child(
             row()
@@ -1333,10 +1332,10 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 summary_desc: detail,
             },
             &sp,
-            move |s, idx| {
+            move |s, idx, save| {
                 let target = PRESET_FONT_SIZES[idx];
-                if s.config.effective_font_size() != target {
-                    s.set_font_size(target);
+                if save || s.config.effective_font_size() != target {
+                    s.set_font_size(target, save);
                 }
             },
         )
@@ -1725,10 +1724,10 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 summary_desc: detail,
             },
             &sp,
-            move |s, idx| {
+            move |s, idx, save| {
                 let target = VOLUME_STOPS[idx];
-                if (s.sound.volume * 100.0).round() as u32 != target {
-                    s.set_sound_volume(target);
+                if save || (s.sound.volume * 100.0).round() as u32 != target {
+                    s.set_sound_volume(target, save);
                 }
             },
         )
