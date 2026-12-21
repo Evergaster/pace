@@ -1363,21 +1363,23 @@ fn typing_canvas(
         .clip_rounded(0.0)
         .child(scrolled);
 
-    if top_vis > 0 {
-        viewport = viewport.child(
-            el().key("canvas-fade-top")
-                .pin(Some(0.0), Some(0.0), Some(0.0), None)
-                .h(6.0)
-                .gradient(theme.bg, theme.bg.alpha(0.0)),
-        );
-    }
-    if cache.lines.len() > bot_vis + 1 {
-        viewport = viewport.child(
-            el().key("canvas-fade-bottom")
-                .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .h(6.0)
-                .gradient(theme.bg.alpha(0.0), theme.bg),
-        );
+    if !s.config.transparent_bg {
+        if top_vis > 0 {
+            viewport = viewport.child(
+                el().key("canvas-fade-top")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                    .h(6.0)
+                    .gradient(theme.bg, theme.bg.alpha(0.0)),
+            );
+        }
+        if cache.lines.len() > bot_vis + 1 {
+            viewport = viewport.child(
+                el().key("canvas-fade-bottom")
+                    .pin(Some(0.0), None, Some(0.0), Some(0.0))
+                    .h(6.0)
+                    .gradient(theme.bg.alpha(0.0), theme.bg),
+            );
+        }
     }
     viewport
 }
