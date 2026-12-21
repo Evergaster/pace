@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- Added in-app self-update directly from the update notification with one-click update and restart.
+- Replaced the update popup with a minimal bottom-center pill with smooth enter, morph, and click-to-dismiss animations.
+- Added a live Transparent background toggle and Background opacity slider in Settings (blur controlled by your compositor).
+- Hid opaque typing canvas fade strips while Transparent background is enabled.
+- Added the Everforest dark theme (15 built-in themes).
+- Exposed all non-slider settings, system monospace fonts, UI scale, and update actions in the command palette.
+- Adopted a 12-spoke classic radial spinner across update checks and loading states.
+- Set the Wayland `app_id` to `pace` so compositor window rules match reliably.
+- Eliminated startup layout settling by snapping outer containers and footer geometry on launch.
+
 ## 0.1.1
 
 - Added `pace -v`, `version`, `-h`, `--help`, and `help` CLI flags.
