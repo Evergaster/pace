@@ -15,7 +15,6 @@ devtools = ["rune/devtools"]
 rune = { git = "https://github.com/anomalyco/rune", rev = "12289fce2f4b0278efcd384de0faf80dd2466e21", default-features = false, features = [
     "a11y-tree",
     "direct-vulkan",
-    "embedded-sans",
     "full-runtime",
     "headless",
     "icons",
