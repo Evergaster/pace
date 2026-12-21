@@ -138,7 +138,7 @@ impl AppState {
             engine,
             stats,
             sound,
-            commands: build_commands(),
+            commands: build_commands(&system_fonts),
             page: Page::Typing,
             stats_origin: Page::Typing,
             settings_origin: Page::Typing,
