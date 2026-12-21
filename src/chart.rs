@@ -375,7 +375,7 @@ pub fn result_chart_view(
                         .child(
                             text(format!("PB: {pb_wpm:.2}"))
                                 .font(fonts::style(font, 10.0, 600.0).lh(12.0).features("'tnum' 1"))
-                                .color(theme.bg)
+                                .color(theme.subtle_fg)
                                 .nowrap(),
                         ),
                 ),

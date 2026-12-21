@@ -18,6 +18,7 @@ pub struct Theme {
     pub text_subtle: Color,
     pub accent: Color,
     pub accent_fg: Color,
+    pub subtle_fg: Color,
     pub swatch_fg: Color,
     pub error: Color,
     pub overflow: Color,
@@ -133,6 +134,7 @@ fn make_theme(
         text_subtle: rgb(text_subtle),
         accent: rgb(accent),
         accent_fg: accent_ink(accent, bg),
+        subtle_fg: accent_ink(text_subtle, bg),
         swatch_fg: swatch_ink(text, bg),
         error: rgb(error),
         overflow: rgb(overflow),
@@ -155,7 +157,7 @@ pub fn themes() -> &'static [Theme; 14] {
         0x8c8c8c,
         0xc8c8c8,
         0xc27070,
-        0x9e5050,
+        0xb56868,
     ),
     make_theme(
         "serika-dark",
@@ -241,10 +243,10 @@ pub fn themes() -> &'static [Theme; 14] {
         0x434c5e,
         0x88c0d0, 0.18,
         0xeceff4,
-        0x4c566a,
-        0x81a1c1,
+        0x6c7a96,
+        0x8ca9c7,
         0x88c0d0,
-        0xbf616a,
+        0xe5828b,
         0xd08770,
     ),
     make_theme(
@@ -259,8 +261,8 @@ pub fn themes() -> &'static [Theme; 14] {
         0x928374,
         0xa89984,
         0xfabd2f,
-        0xfb4934,
-        0xcc241d,
+        0xfb604b,
+        0xe05246,
     ),
     make_theme(
         "rose-pine",
@@ -289,8 +291,8 @@ pub fn themes() -> &'static [Theme; 14] {
         0x788386,
         0x8b949e,
         0x41ce5c,
-        0xc23e3a,
-        0xc23e3a,
+        0xe86b66,
+        0xd95f5a,
     ),
     make_theme(
         "iceberg-dark",
@@ -311,16 +313,16 @@ pub fn themes() -> &'static [Theme; 14] {
         "lime",
         "Lime",
         "Punchy fresh lime green on sleek industrial slate",
-        0x7c878e,
-        0x6c767c,
-        0x5d666c,
+        0x242a2e,
+        0x2f373c,
+        0x3b444a,
         0x93c247, 0.22,
-        0xbfcfdc,
-        0x4b5257,
-        0x3b4247,
+        0xe6edf3,
+        0x7c8a94,
+        0x9aa8b2,
         0x93c247,
-        0xea4221,
-        0x7e2a33,
+        0xf2705a,
+        0xd9534f,
     ),
     make_theme(
         "superuser",
@@ -331,11 +333,11 @@ pub fn themes() -> &'static [Theme; 14] {
         0x2d323d,
         0x43ffaf, 0.18,
         0xe5f7ef,
-        0x526777,
-        0x6b8296,
+        0x5a7080,
+        0x738b9e,
         0x43ffaf,
         0xff5f5f,
-        0xd22a2a,
+        0xe85858,
     ),
     make_theme(
         "terminal",
@@ -346,11 +348,11 @@ pub fn themes() -> &'static [Theme; 14] {
         0x2c2e30,
         0x79a617, 0.18,
         0xe7eae0,
-        0x48494b,
-        0x66686b,
+        0x5c5f63,
+        0x808489,
         0x79a617,
-        0xa61717,
-        0x731010,
+        0xe05a5a,
+        0xc44b4b,
     ),
     ])
 }
@@ -364,4 +366,64 @@ pub fn next_theme_id(current_id: &str) -> &'static str {
     let list = themes();
     let idx = list.iter().position(|t| t.id == current_id).unwrap_or(0);
     list[(idx + 1) % list.len()].id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn color_luminance(c: Color) -> f32 {
+        0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+    }
+
+    fn color_contrast(a: Color, b: Color) -> f32 {
+        contrast_ratio(color_luminance(a), color_luminance(b))
+    }
+
+    #[test]
+    fn all_themes_should_meet_minimum_wcag_contrast_floors() {
+        for t in themes() {
+            let text_cr = color_contrast(t.text, t.bg);
+            let muted_cr = color_contrast(t.text_muted, t.bg);
+            let subtle_cr = color_contrast(t.text_subtle, t.bg);
+            let accent_cr = color_contrast(t.accent, t.bg);
+            let error_cr = color_contrast(t.error, t.bg);
+            let overflow_cr = color_contrast(t.overflow, t.bg);
+            let accent_fg_cr = color_contrast(t.accent_fg, t.accent);
+            let subtle_fg_cr = color_contrast(t.subtle_fg, t.text_subtle);
+            let swatch_fg_cr = color_contrast(t.swatch_fg, t.bg);
+            let surface_text_cr = color_contrast(t.text, t.surface);
+
+            assert!(text_cr >= 4.5, "{}: text/bg {text_cr:.2} < 4.5", t.id);
+            assert!(
+                surface_text_cr >= 4.5,
+                "{}: text/surface {surface_text_cr:.2} < 4.5",
+                t.id
+            );
+            assert!(muted_cr >= 2.5, "{}: muted/bg {muted_cr:.2} < 2.5", t.id);
+            assert!(subtle_cr >= 3.5, "{}: subtle/bg {subtle_cr:.2} < 3.5", t.id);
+            assert!(accent_cr >= 4.5, "{}: accent/bg {accent_cr:.2} < 4.5", t.id);
+            assert!(error_cr >= 4.5, "{}: error/bg {error_cr:.2} < 4.5", t.id);
+            assert!(
+                overflow_cr >= 3.0,
+                "{}: overflow/bg {overflow_cr:.2} < 3.0",
+                t.id
+            );
+            assert!(
+                accent_fg_cr >= 4.5,
+                "{}: accent_fg/accent {accent_fg_cr:.2} < 4.5",
+                t.id
+            );
+            assert!(
+                subtle_fg_cr >= 4.5,
+                "{}: subtle_fg/text_subtle {subtle_fg_cr:.2} < 4.5",
+                t.id
+            );
+            assert!(
+                swatch_fg_cr >= 4.0,
+                "{}: swatch_fg/bg {swatch_fg_cr:.2} < 4.0",
+                t.id
+            );
+        }
+    }
 }

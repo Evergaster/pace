@@ -262,7 +262,7 @@ fn caret_card(style: CaretStyle, label: &str, selected: bool, sp: &SettingsPal) 
     let spans = vec![
         Span::new(0, typed.len()).color(sp.ink.alpha(0.9)),
         Span::new(typed.len(), typed.len() + 1).color(if selected && style == CaretStyle::Block {
-            sp.bg
+            sp.accent_fg
         } else {
             sp.muted.alpha(0.85)
         }),

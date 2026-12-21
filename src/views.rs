@@ -1236,7 +1236,7 @@ fn typing_canvas(
                 .child(
                     text(ch_glyph.to_string())
                         .font(mono_style)
-                        .color(theme.bg)
+                        .color(theme.accent_fg)
                         .nowrap(),
                 ),
         );
@@ -2406,7 +2406,7 @@ fn key_hint(key: &str, desc: &str, font: Family, theme: &Theme) -> El {
                 .child(
                     text(key.to_owned())
                         .font(fonts::style(font, 10.0, 600.0).lh(11.0))
-                        .color(theme.bg)
+                        .color(theme.subtle_fg)
                         .nowrap(),
                 ),
         )
