@@ -543,6 +543,7 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
 fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme) -> El {
     let font = s.active_family;
     let copied = s.update_cmd_copied_at.is_some();
+    let copy_failed = s.update_cmd_copy_failed_at.is_some();
     let release_url = info.html_url.clone();
 
     col()
@@ -622,9 +623,21 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                             .hover_fill(theme.border.alpha(0.45))
                             .transition(Transition::none())
                             .child(
-                                text(if copied { "copied" } else { "pace update" })
+                                text(if copied {
+                                    "copied"
+                                } else if copy_failed {
+                                    "no clipboard"
+                                } else {
+                                    "pace update"
+                                })
                                     .font(fonts::style(font, 11.0, 500.0))
-                                    .color(if copied { theme.accent } else { theme.text })
+                                    .color(if copied {
+                                        theme.accent
+                                    } else if copy_failed {
+                                        theme.error
+                                    } else {
+                                        theme.text
+                                    })
                                     .nowrap(),
                             )
                             .on_press(|s: &mut AppState, tx: &mut Tx| s.copy_update_command(tx)),

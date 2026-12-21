@@ -84,6 +84,7 @@ pub struct AppState {
     pub update_status: updater::UpdateStatus,
     pub update_dismissed: bool,
     pub update_cmd_copied_at: Option<f64>,
+    pub update_cmd_copy_failed_at: Option<f64>,
     pub update_slot: updater::UpdateSlot,
     pub waker: Option<rune::Waker>,
 }
@@ -171,6 +172,7 @@ impl AppState {
             update_status: updater::UpdateStatus::Idle,
             update_dismissed: false,
             update_cmd_copied_at: None,
+            update_cmd_copy_failed_at: None,
             update_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             waker: None,
         };
@@ -259,8 +261,14 @@ impl AppState {
 
     pub fn copy_update_command(&mut self, tx: &mut Tx) {
         if updater::copy_to_clipboard("pace update") {
+            self.update_cmd_copy_failed_at = None;
             self.update_cmd_copied_at = Some(tx.clock() + 1.8);
             tx.wake_after(Duration::from_millis(1850));
+        } else {
+            self.update_cmd_copied_at = None;
+            self.update_cmd_copy_failed_at = Some(tx.clock() + 3.0);
+            tx.wake_after(Duration::from_millis(3050));
+            self.set_toast("No clipboard tool found; run: pace update".to_owned(), tx);
         }
     }
 
@@ -298,7 +306,7 @@ impl AppState {
                 self.fail_restart_at = None;
                 tx.wake_at(due);
             }
-            EngineState::Running if self.page == Page::Typing => {
+            EngineState::Running if self.page == Page::Typing && !self.palette_open => {
                 self.caret_visible = true;
                 self.next_blink_at = None;
                 self.fail_restart_at = None;
@@ -307,7 +315,7 @@ impl AppState {
                 self.next_tick_at = Some(due);
                 tx.wake_after(delay);
             }
-            EngineState::Failed if self.page == Page::Typing => {
+            EngineState::Failed if self.page == Page::Typing && !self.palette_open && !self.changelog_open => {
                 self.caret_visible = false;
                 self.next_blink_at = None;
                 self.next_tick_at = None;
@@ -321,7 +329,7 @@ impl AppState {
             _ => {
                 self.next_blink_at = None;
                 self.next_tick_at = None;
-                if self.engine.state != EngineState::Failed {
+                if self.engine.state != EngineState::Failed || self.page != Page::Typing {
                     self.fail_restart_at = None;
                 }
             }
@@ -333,6 +341,9 @@ impl AppState {
             tx.wake_at(due);
         }
         if let Some(due) = self.toast_clear_at {
+            tx.wake_at(due);
+        }
+        if let Some(due) = self.update_cmd_copy_failed_at {
             tx.wake_at(due);
         }
         if let Some(due) = self.block_glyph_ready_at {
@@ -451,9 +462,31 @@ impl AppState {
         tx.instant();
     }
 
+    fn apply_config_reset(&mut self, tx: &mut Tx) {
+        if self.page == Page::Settings {
+            let limit = if self.config.mode == TestMode::Words {
+                self.config.word_limit
+            } else {
+                self.config.time_limit
+            };
+            self.engine.reset(self.config.mode, limit);
+            self.caret_visible = true;
+            self.block_glyph_ready_at = None;
+            self.fail_restart_at = None;
+            self.next_blink_at = None;
+            self.next_tick_at = None;
+            self.refresh_layout();
+            self.sync_timers(tx.clock(), tx);
+        } else {
+            self.restart_test(tx);
+        }
+    }
+
     pub fn close_stats(&mut self, tx: &mut Tx) {
         if self.stats_origin == Page::Results {
-            self.restart_test(tx);
+            self.page = Page::Results;
+            self.sync_timers(tx.clock(), tx);
+            tx.instant();
         } else {
             self.page = Page::Typing;
             if self.engine.state == EngineState::Running {
@@ -477,6 +510,7 @@ impl AppState {
         if self.engine.state == EngineState::Running {
             self.engine.pause();
         }
+        self.fail_restart_at = None;
         self.reset_confirming = false;
         self.reset_reset_at = None;
         self.settings_query.clear();
@@ -637,9 +671,16 @@ impl AppState {
     }
 
     pub fn open_palette(&mut self, tx: &mut Tx) {
+        if self.palette_open {
+            return;
+        }
+        if self.page == Page::Typing && self.engine.state == EngineState::Running {
+            self.engine.pause();
+        }
         self.palette_open = true;
         self.palette_query.clear();
         self.palette_selected = 0;
+        self.sync_timers(tx.clock(), tx);
         tx.focus("palette-query", false);
         tx.instant();
     }
@@ -651,9 +692,13 @@ impl AppState {
         self.palette_open = false;
         self.palette_query.clear();
         self.palette_selected = 0;
-        if self.page == Page::Typing && self.engine.state == EngineState::Idle {
-            self.caret_visible = true;
-            self.next_blink_at = Some(tx.clock() + 0.53);
+        if self.page == Page::Typing {
+            if self.engine.state == EngineState::Running {
+                self.engine.resume();
+            } else if self.engine.state == EngineState::Idle {
+                self.caret_visible = true;
+                self.next_blink_at = Some(tx.clock() + 0.53);
+            }
         }
         tx.blur();
         tx.instant();
@@ -663,21 +708,21 @@ impl AppState {
     pub fn set_mode(&mut self, mode: TestMode, tx: &mut Tx) {
         self.config.mode = mode;
         self.save_config();
-        self.restart_test(tx);
+        self.apply_config_reset(tx);
     }
 
     pub fn set_word_limit(&mut self, limit: usize, tx: &mut Tx) {
         self.config.mode = TestMode::Words;
         self.config.word_limit = limit;
         self.save_config();
-        self.restart_test(tx);
+        self.apply_config_reset(tx);
     }
 
     pub fn set_time_limit(&mut self, limit: usize, tx: &mut Tx) {
         self.config.mode = TestMode::Time;
         self.config.time_limit = limit;
         self.save_config();
-        self.restart_test(tx);
+        self.apply_config_reset(tx);
     }
 
     pub fn toggle_punctuation(&mut self, tx: &mut Tx) {
@@ -685,7 +730,7 @@ impl AppState {
         self.engine.set_punctuation(next, false);
         self.config.punctuation = next;
         self.save_config();
-        self.restart_test(tx);
+        self.apply_config_reset(tx);
     }
 
     pub fn toggle_numbers(&mut self, tx: &mut Tx) {
@@ -693,21 +738,21 @@ impl AppState {
         self.engine.set_numbers(next, false);
         self.config.numbers = next;
         self.save_config();
-        self.restart_test(tx);
+        self.apply_config_reset(tx);
     }
 
     pub fn set_language(&mut self, lang: &str, tx: &mut Tx) {
         self.engine.change_language(lang, false);
         self.config.language = self.engine.language.to_owned();
         self.save_config();
-        self.restart_test(tx);
+        self.apply_config_reset(tx);
     }
 
     pub fn set_min_accuracy(&mut self, acc: u32, tx: &mut Tx) {
         self.engine.min_accuracy = acc;
         self.config.min_accuracy = acc;
         self.save_config();
-        self.restart_test(tx);
+        self.apply_config_reset(tx);
     }
 
     pub fn set_theme(&mut self, id: &str) {
@@ -859,6 +904,13 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
 
+    if let Some(due) = s.update_cmd_copy_failed_at
+        && now >= due
+    {
+        s.update_cmd_copy_failed_at = None;
+        changed = true;
+    }
+
     if let Some(due) = s.clear_reset_at
         && now >= due
     {
@@ -886,6 +938,9 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if let Some(due) = s.fail_restart_at
         && now >= due
         && s.engine.state == EngineState::Failed
+        && s.page == Page::Typing
+        && !s.palette_open
+        && !s.changelog_open
     {
         s.fail_restart_at = None;
         s.restart_test(tx);
@@ -935,7 +990,11 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
-    if (ev.key == Key::Tab && !ev.mods.ctrl && !ev.mods.shift) || ev.is_command('k') {
+    let is_tab_toggle = ev.key == Key::Tab && !ev.mods.ctrl && !ev.mods.shift;
+    let is_cmd_k = ev.is_command('k');
+    if (is_tab_toggle && (s.palette_open || (s.page != Page::Settings && !s.changelog_open)))
+        || (is_cmd_k && (s.palette_open || !s.changelog_open))
+    {
         if s.palette_open {
             s.close_palette(tx);
         } else {
