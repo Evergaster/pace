@@ -1092,6 +1092,7 @@ fn is_headless_invocation() -> bool {
 
 fn setup(s: &mut AppState, waker: rune::Waker) {
     s.waker = Some(waker.clone());
+    s.sound.set_waker(waker.clone());
     fonts::spawn_list_system_mono_fonts(std::sync::Arc::clone(&s.fonts_slot), Some(waker));
     if s.config.check_updates && !is_headless_invocation() {
         s.check_updates_now();

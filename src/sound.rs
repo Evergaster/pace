@@ -1,9 +1,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use rune::Waker;
 
 const MAX_VOICES: usize = 16;
 const REOPEN_COOLDOWN: Duration = Duration::from_secs(2);
@@ -310,10 +313,126 @@ fn should_reopen_stream(
     }
 }
 
-fn open_output_stream(
-    stream_failed: Arc<AtomicBool>,
-    last_error: Arc<Mutex<Option<String>>>,
-) -> Result<(Stream, Arc<Mutex<Mixer>>), String> {
+enum AudioCmd {
+    Reopen,
+    Close,
+}
+
+struct AudioShared {
+    want_active: AtomicBool,
+    stream_ready: AtomicBool,
+    stream_failed: AtomicBool,
+    reopening: AtomicBool,
+    last_error: Mutex<Option<String>>,
+    last_reopen_at: Mutex<Option<Instant>>,
+    mixer: Mutex<Option<Arc<Mutex<Mixer>>>>,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl AudioShared {
+    fn new(want_active: bool) -> Self {
+        Self {
+            want_active: AtomicBool::new(want_active),
+            stream_ready: AtomicBool::new(false),
+            stream_failed: AtomicBool::new(false),
+            reopening: AtomicBool::new(false),
+            last_error: Mutex::new(None),
+            last_reopen_at: Mutex::new(None),
+            mixer: Mutex::new(None),
+            waker: Mutex::new(None),
+        }
+    }
+
+    fn wake(&self) {
+        if let Ok(guard) = self.waker.lock()
+            && let Some(w) = guard.as_ref()
+        {
+            w();
+        }
+    }
+
+    fn set_error(&self, msg: String) {
+        self.stream_failed.store(true, Ordering::Release);
+        self.stream_ready.store(false, Ordering::Release);
+        if let Ok(mut guard) = self.last_error.lock() {
+            *guard = Some(msg);
+        }
+    }
+
+    fn mark_ready(&self) {
+        self.stream_failed.store(false, Ordering::Release);
+        self.stream_ready.store(true, Ordering::Release);
+        if let Ok(mut guard) = self.last_error.lock() {
+            *guard = None;
+        }
+    }
+
+    fn clear_mixer(&self) {
+        if let Ok(mut guard) = self.mixer.lock() {
+            *guard = None;
+        }
+    }
+
+    fn clear_status(&self) {
+        self.stream_failed.store(false, Ordering::Release);
+        self.stream_ready.store(false, Ordering::Release);
+        if let Ok(mut guard) = self.last_error.lock() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.last_reopen_at.lock() {
+            *guard = None;
+        }
+    }
+
+    fn status_message(&self, pack: &str) -> Option<String> {
+        if pack == "off" {
+            return None;
+        }
+        if let Ok(guard) = self.last_error.lock()
+            && let Some(msg) = guard.as_ref()
+        {
+            return Some(msg.clone());
+        }
+        if self.reopening.load(Ordering::Acquire) {
+            return None;
+        }
+        if !self.stream_ready.load(Ordering::Acquire) || self.stream_failed.load(Ordering::Acquire)
+        {
+            return Some("Audio output unavailable".to_owned());
+        }
+        None
+    }
+
+    fn begin_reopen(&self, force: bool, now: Instant) -> bool {
+        if !self.want_active.load(Ordering::Acquire) || self.reopening.load(Ordering::Acquire) {
+            return false;
+        }
+        let has_stream = self.stream_ready.load(Ordering::Acquire);
+        let failed = self.stream_failed.load(Ordering::Acquire);
+        let Ok(mut last_guard) = self.last_reopen_at.lock() else {
+            return false;
+        };
+        let allowed = if force {
+            !has_stream || failed
+        } else {
+            should_reopen_stream(true, has_stream, failed, *last_guard, now)
+        };
+        if !allowed {
+            return false;
+        }
+        if self
+            .reopening
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        *last_guard = Some(now);
+        true
+    }
+}
+
+fn open_output_stream(shared: Arc<AudioShared>) -> Result<(Stream, Arc<Mutex<Mixer>>), String> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -328,13 +447,10 @@ fn open_output_stream(
 
     let mixer = Arc::new(Mutex::new(Mixer::new(out_rate)));
     let cb_mixer = Arc::clone(&mixer);
-    let err_flag = Arc::clone(&stream_failed);
-    let err_msg = Arc::clone(&last_error);
+    let err_shared = Arc::clone(&shared);
     let err_fn = move |err| {
-        err_flag.store(true, Ordering::Release);
-        if let Ok(mut guard) = err_msg.lock() {
-            *guard = Some(format!("Audio stream error: {err}"));
-        }
+        err_shared.set_error(format!("Audio stream error: {err}"));
+        err_shared.wake();
     };
 
     let stream = match sample_format {
@@ -381,41 +497,105 @@ fn open_output_stream(
     stream
         .play()
         .map_err(|e| format!("Failed to start audio stream: {e}"))?;
-    stream_failed.store(false, Ordering::Release);
-    if let Ok(mut guard) = last_error.lock() {
-        *guard = None;
-    }
     Ok((stream, mixer))
+}
+
+fn spawn_audio_worker(shared: Arc<AudioShared>) -> Sender<AudioCmd> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        // Keep the cpal::Stream confined to this worker thread so UI keystrokes never block
+        // and platforms where Stream is !Send stay safe.
+        let mut active_stream: Option<Stream> = None;
+        while let Ok(cmd) = rx.recv() {
+            match cmd {
+                AudioCmd::Close => {
+                    if shared.want_active.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    drop(active_stream.take());
+                    shared.clear_mixer();
+                    shared.clear_status();
+                    shared.reopening.store(false, Ordering::Release);
+                    shared.wake();
+                }
+                AudioCmd::Reopen => {
+                    if !shared.want_active.load(Ordering::Acquire) {
+                        shared.reopening.store(false, Ordering::Release);
+                        continue;
+                    }
+                    // Drop the broken stream before reopening so the audio backend releases it cleanly.
+                    drop(active_stream.take());
+                    shared.clear_mixer();
+                    match open_output_stream(Arc::clone(&shared)) {
+                        Ok((stream, mixer)) => {
+                            if !shared.want_active.load(Ordering::Acquire) {
+                                drop(stream);
+                                shared.clear_mixer();
+                                shared.clear_status();
+                            } else {
+                                if let Ok(mut guard) = shared.mixer.lock() {
+                                    *guard = Some(mixer);
+                                }
+                                active_stream = Some(stream);
+                                shared.mark_ready();
+                            }
+                        }
+                        Err(err) => {
+                            if shared.want_active.load(Ordering::Acquire) {
+                                shared.set_error(err);
+                            }
+                        }
+                    }
+                    shared.reopening.store(false, Ordering::Release);
+                    shared.wake();
+                }
+            }
+        }
+    });
+    tx
 }
 
 pub struct SoundManager {
     pub pack: String,
     pub volume: f64,
-    stream: Option<Stream>,
-    mixer: Option<Arc<Mutex<Mixer>>>,
-    stream_failed: Arc<AtomicBool>,
-    last_error: Arc<Mutex<Option<String>>>,
-    last_reopen_at: Option<Instant>,
+    shared: Arc<AudioShared>,
+    tx: Sender<AudioCmd>,
 }
 
 impl SoundManager {
     pub fn new(pack: String, volume: f64) -> Self {
-        let mut mgr = Self {
+        let want_active = pack != "off";
+        let shared = Arc::new(AudioShared::new(want_active));
+        let tx = spawn_audio_worker(Arc::clone(&shared));
+        let mgr = Self {
             pack,
             volume: volume.clamp(0.0, 1.0),
-            stream: None,
-            mixer: None,
-            stream_failed: Arc::new(AtomicBool::new(false)),
-            last_error: Arc::new(Mutex::new(None)),
-            last_reopen_at: None,
+            shared,
+            tx,
         };
-        mgr.sync_backend(true);
+        if want_active {
+            mgr.request_reopen(true);
+        }
         mgr
+    }
+
+    pub fn set_waker(&mut self, waker: Waker) {
+        if let Ok(mut guard) = self.shared.waker.lock() {
+            *guard = Some(waker);
+        }
     }
 
     pub fn set_pack(&mut self, pack: &str) {
         self.pack = pack.to_owned();
-        self.sync_backend(true);
+        if self.pack == "off" {
+            self.shared.want_active.store(false, Ordering::Release);
+            self.shared.clear_mixer();
+            self.shared.clear_status();
+            let _ = self.tx.send(AudioCmd::Close);
+        } else {
+            self.shared.want_active.store(true, Ordering::Release);
+            self.request_reopen(true);
+        }
     }
 
     pub fn set_volume(&mut self, volume: f64) {
@@ -423,67 +603,14 @@ impl SoundManager {
     }
 
     pub fn status_message(&self) -> Option<String> {
-        if self.pack == "off" {
-            return None;
-        }
-        if let Ok(guard) = self.last_error.lock()
-            && let Some(msg) = guard.as_ref()
-        {
-            return Some(msg.clone());
-        }
-        if self.stream.is_none() || self.stream_failed.load(Ordering::Acquire) {
-            return Some("Audio output unavailable".to_owned());
-        }
-        None
+        self.shared.status_message(&self.pack)
     }
 
-    fn sync_backend(&mut self, force: bool) {
-        let want_active = self.pack != "off";
-        if !want_active {
-            self.stream = None;
-            self.mixer = None;
-            self.stream_failed.store(false, Ordering::Release);
-            self.last_reopen_at = None;
-            if let Ok(mut guard) = self.last_error.lock() {
-                *guard = None;
-            }
-            return;
-        }
-
-        let now = Instant::now();
-        let failed = self.stream_failed.load(Ordering::Acquire);
-        let should_try = if force {
-            self.stream.is_none() || failed
-        } else {
-            should_reopen_stream(
-                want_active,
-                self.stream.is_some(),
-                failed,
-                self.last_reopen_at,
-                now,
-            )
-        };
-        if !should_try {
-            return;
-        }
-
-        // Drop the broken stream before reopening so the audio backend releases it cleanly.
-        self.stream = None;
-        self.mixer = None;
-        self.last_reopen_at = Some(now);
-        match open_output_stream(
-            Arc::clone(&self.stream_failed),
-            Arc::clone(&self.last_error),
-        ) {
-            Ok((stream, mixer)) => {
-                self.stream = Some(stream);
-                self.mixer = Some(mixer);
-            }
-            Err(err) => {
-                if let Ok(mut guard) = self.last_error.lock() {
-                    *guard = Some(err);
-                }
-            }
+    fn request_reopen(&self, force: bool) {
+        if self.shared.begin_reopen(force, Instant::now())
+            && self.tx.send(AudioCmd::Reopen).is_err()
+        {
+            self.shared.reopening.store(false, Ordering::Release);
         }
     }
 
@@ -491,11 +618,16 @@ impl SoundManager {
         if self.pack == "off" || self.volume <= 0.001 {
             return;
         }
-        self.sync_backend(false);
-        let Some(mixer) = self.mixer.as_ref() else {
+        if !self.shared.stream_ready.load(Ordering::Acquire)
+            || self.shared.stream_failed.load(Ordering::Acquire)
+        {
+            self.request_reopen(false);
             return;
-        };
-        if let Ok(mut guard) = mixer.lock() {
+        }
+        if let Ok(slot) = self.shared.mixer.try_lock()
+            && let Some(mixer) = slot.as_ref()
+            && let Ok(mut guard) = mixer.try_lock()
+        {
             guard.trigger(&self.pack, self.volume as f32);
         }
     }
@@ -592,5 +724,47 @@ mod tests {
             Some(t0),
             t0 + REOPEN_COOLDOWN
         ));
+    }
+
+    #[test]
+    fn audio_status_should_reflect_failure_and_clear_on_recovery() {
+        let shared = AudioShared::new(false);
+        shared.reopening.store(true, Ordering::Release);
+        assert_eq!(shared.status_message("nk_creams"), None);
+
+        shared.set_error("No audio output device available".to_owned());
+        shared.reopening.store(false, Ordering::Release);
+        assert_eq!(
+            shared.status_message("nk_creams").as_deref(),
+            Some("No audio output device available")
+        );
+
+        // Retry after failure keeps reporting the failure until recovery succeeds.
+        shared.reopening.store(true, Ordering::Release);
+        assert_eq!(
+            shared.status_message("nk_creams").as_deref(),
+            Some("No audio output device available")
+        );
+
+        // Disabling sound hides audio errors immediately.
+        assert_eq!(shared.status_message("off"), None);
+
+        // Recovery clears error and failed flag.
+        shared.mark_ready();
+        shared.reopening.store(false, Ordering::Release);
+        assert_eq!(shared.status_message("nk_creams"), None);
+    }
+
+    #[test]
+    fn request_reopen_should_skip_while_in_flight_or_in_cooldown() {
+        let shared = AudioShared::new(true);
+        let t0 = Instant::now();
+        assert!(shared.begin_reopen(false, t0));
+        assert!(shared.reopening.load(Ordering::Acquire));
+        assert!(!shared.begin_reopen(false, t0 + REOPEN_COOLDOWN));
+        shared.reopening.store(false, Ordering::Release);
+        shared.set_error("boom".to_owned());
+        assert!(!shared.begin_reopen(false, t0 + Duration::from_millis(200)));
+        assert!(shared.begin_reopen(false, t0 + REOPEN_COOLDOWN));
     }
 }
