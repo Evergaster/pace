@@ -579,100 +579,116 @@ impl StatsStore {
     }
 
     pub fn export_csv(&self) -> Result<(PathBuf, usize), String> {
-        let Some(conn) = &self.conn else {
-            return Err("Database unavailable".to_owned());
-        };
+        self.require_conn()?;
         let dl_dir = env::var_os("XDG_DOWNLOAD_DIR")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
             .unwrap_or_else(|| PathBuf::from("."));
-        let _ = fs::create_dir_all(&dl_dir);
+        fs::create_dir_all(&dl_dir).map_err(|e| {
+            format!(
+                "Failed to create export directory {}: {e}",
+                dl_dir.display()
+            )
+        })?;
 
         let now_sec = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0i64, |d| d.as_secs() as i64);
         let stamp = format_local_timestamp(now_sec, "%Y%m%d_%H%M%S");
         let path = dl_dir.join(format!("pace_stats_{stamp}.csv"));
-        let file = File::create(&path).map_err(|e| e.to_string())?;
-        let mut writer = BufWriter::new(file);
-        writeln!(
-            writer,
-            "id,timestamp,date,mode,mode_limit,language,punctuation,numbers,wpm,raw_wpm,accuracy,consistency,elapsed_seconds,correct_chars,incorrect_chars,extra_chars,missed_chars"
-        )
-        .map_err(|e| e.to_string())?;
-
-        let mut count = 0usize;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, timestamp, mode, mode_limit, language, punctuation, numbers, \
-                 wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, \
-                 incorrect_chars, extra_chars, missed_chars FROM test_results ORDER BY id ASC;",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, i32>(3)?,
-                    r.get::<_, String>(4)?,
-                    r.get::<_, i32>(5)?,
-                    r.get::<_, i32>(6)?,
-                    r.get::<_, f64>(7)?,
-                    r.get::<_, f64>(8)?,
-                    r.get::<_, f64>(9)?,
-                    r.get::<_, f64>(10)?,
-                    r.get::<_, f64>(11)?,
-                    r.get::<_, i32>(12)?,
-                    r.get::<_, i32>(13)?,
-                    r.get::<_, i32>(14)?,
-                    r.get::<_, i32>(15)?,
-                ))
-            })
-            .map_err(|e| e.to_string())?;
-
-        for row in rows.flatten() {
-            let date_str = format_local_timestamp(row.1, "%Y-%m-%d %H:%M:%S");
-            writeln!(
-                writer,
-                "{},{},\"{}\",\"{}\",{},\"{}\",{},{},{:.2},{:.2},{:.2},{:.2},{:.2},{},{},{},{}",
-                row.0,
-                row.1,
-                date_str,
-                row.2,
-                row.3,
-                row.4,
-                row.5,
-                row.6,
-                row.7,
-                row.8,
-                row.9,
-                row.10,
-                row.11,
-                row.12,
-                row.13,
-                row.14,
-                row.15
-            )
-            .map_err(|e| e.to_string())?;
-            count += 1;
-        }
-        writer.flush().map_err(|e| e.to_string())?;
+        let count = self.export_csv_to(&path)?;
         Ok((path, count))
     }
 
-    pub fn clear_history(&self) -> Result<(), String> {
-        let Some(conn) = &self.conn else {
-            return Err(self
-                .last_error
-                .clone()
-                .unwrap_or_else(|| "Database unavailable".to_owned()));
-        };
-        conn.execute_batch("DELETE FROM test_results; VACUUM;")
-            .map_err(|e| format!("Failed to clear history: {e}"))
+    pub fn export_csv_to(&self, path: &std::path::Path) -> Result<usize, String> {
+        let conn = self.require_conn()?;
+        let write_res = (|| -> Result<usize, String> {
+            let file = File::create(path).map_err(|e| e.to_string())?;
+            let mut writer = BufWriter::new(file);
+            writeln!(
+                writer,
+                "id,timestamp,date,mode,mode_limit,language,punctuation,numbers,wpm,raw_wpm,accuracy,consistency,elapsed_seconds,correct_chars,incorrect_chars,extra_chars,missed_chars"
+            )
+            .map_err(|e| e.to_string())?;
+
+            let mut count = 0usize;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, timestamp, mode, mode_limit, language, punctuation, numbers, \
+                     wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, \
+                     incorrect_chars, extra_chars, missed_chars FROM test_results ORDER BY id ASC;",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i32>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, i32>(5)?,
+                        r.get::<_, i32>(6)?,
+                        r.get::<_, f64>(7)?,
+                        r.get::<_, f64>(8)?,
+                        r.get::<_, f64>(9)?,
+                        r.get::<_, f64>(10)?,
+                        r.get::<_, f64>(11)?,
+                        r.get::<_, i32>(12)?,
+                        r.get::<_, i32>(13)?,
+                        r.get::<_, i32>(14)?,
+                        r.get::<_, i32>(15)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+
+            for row in rows {
+                let row = row.map_err(|e| format!("Failed to read export row: {e}"))?;
+                let date_str = format_local_timestamp(row.1, "%Y-%m-%d %H:%M:%S");
+                writeln!(
+                    writer,
+                    "{},{},{},{},{},{},{},{},{:.2},{:.2},{:.2},{:.2},{:.2},{},{},{},{}",
+                    row.0,
+                    row.1,
+                    csv_escape_field(&date_str),
+                    csv_escape_field(&row.2),
+                    row.3,
+                    csv_escape_field(&row.4),
+                    row.5,
+                    row.6,
+                    row.7,
+                    row.8,
+                    row.9,
+                    row.10,
+                    row.11,
+                    row.12,
+                    row.13,
+                    row.14,
+                    row.15
+                )
+                .map_err(|e| e.to_string())?;
+                count += 1;
+            }
+            writer.flush().map_err(|e| e.to_string())?;
+            Ok(count)
+        })();
+        if write_res.is_err() {
+            let _ = fs::remove_file(path);
+        }
+        write_res
     }
+
+    pub fn clear_history(&self) -> Result<(), String> {
+        let conn = self.require_conn()?;
+        conn.execute("DELETE FROM test_results;", [])
+            .map_err(|e| format!("Failed to clear history: {e}"))?;
+        Ok(())
+    }
+}
+
+fn csv_escape_field(field: &str) -> String {
+    format!("\"{}\"", field.replace('"', "\"\""))
 }
 
 fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
@@ -1072,5 +1088,49 @@ mod tests {
         assert!((mom.best_wpm - 87.99).abs() < 1e-6);
         assert!((mom.avg_wpm - 84.395).abs() < 1e-6);
         assert!((mom.recent_wpm - 84.395).abs() < 1e-6);
+    }
+
+    #[test]
+    fn csv_export_should_escape_quotes_delimiters_and_newlines() {
+        assert_eq!(csv_escape_field("english_200"), "\"english_200\"");
+        assert_eq!(csv_escape_field("a\"b"), "\"a\"\"b\"");
+        assert_eq!(csv_escape_field("a,b\nc"), "\"a,b\nc\"");
+
+        let store = StatsStore::open_memory();
+        store
+            .conn
+            .as_ref()
+            .unwrap()
+            .execute(
+                "INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers)
+                 VALUES (1700000000, 'words\"test', 25, 'lang,1\n\"quoted\"', 80.0, 82.0, 98.0, 85.0, 15.0, 100, 1, 0, 0, 0, 0);",
+                [],
+            )
+            .unwrap();
+        let path = env::temp_dir().join(format!("pace-csv-ok-{}.csv", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let count = store.export_csv_to(&path).unwrap();
+        assert_eq!(count, 1);
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(content.contains("\"words\"\"test\""));
+        assert!(content.contains("\"lang,1\n\"\"quoted\"\"\""));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn csv_export_should_abort_and_remove_file_on_row_read_error() {
+        let store = StatsStore::open_memory();
+        let conn = store.conn.as_ref().unwrap();
+        conn.execute(
+            "INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers)
+             VALUES (1700000000, 'words', 25, 'english_200', 80.0, 82.0, 98.0, 85.0, 15.0, 100, 1, 0, 0, 0, 0),
+                    (1700000010, 'words', 'not_an_int', 'english_200', 80.0, 82.0, 98.0, 85.0, 15.0, 100, 1, 0, 0, 0, 0);",
+            [],
+        )
+        .unwrap();
+        let path = env::temp_dir().join(format!("pace-csv-err-{}.csv", std::process::id()));
+        let _ = fs::remove_file(&path);
+        assert!(store.export_csv_to(&path).is_err());
+        assert!(!path.exists());
     }
 }
