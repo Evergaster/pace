@@ -143,8 +143,8 @@ fn make_theme(
     }
 }
 
-pub fn themes() -> &'static [Theme; 14] {
-    static CACHE: OnceLock<[Theme; 14]> = OnceLock::new();
+pub fn themes() -> &'static [Theme; 15] {
+    static CACHE: OnceLock<[Theme; 15]> = OnceLock::new();
     CACHE.get_or_init(|| {
         [
             make_theme(
@@ -274,6 +274,22 @@ pub fn themes() -> &'static [Theme; 14] {
                 0xfabd2f,
                 0xfb604b,
                 0xe05246,
+            ),
+            make_theme(
+                "everforest",
+                "Everforest",
+                "Warm green-tinted forest palette designed for calm readability",
+                0x2d353b,
+                0x343f44,
+                0x3d484d,
+                0xa7c080,
+                0.18,
+                0xd3c6aa,
+                0x7a8478,
+                0x9da9a0,
+                0xa7c080,
+                0xe67e80,
+                0xe69875,
             ),
             make_theme(
                 "rose-pine",
