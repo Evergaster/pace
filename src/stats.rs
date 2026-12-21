@@ -85,6 +85,9 @@ pub struct StatsStore {
     last_error: Option<String>,
 }
 
+const STANDARD_RESULT_FILTER: &str =
+    "((mode = 'words' AND mode_limit >= 10) OR (mode = 'time' AND mode_limit >= 15))";
+
 impl StatsStore {
     pub fn default_path() -> PathBuf {
         let base = env::var_os("XDG_DATA_HOME")
@@ -280,19 +283,25 @@ impl StatsStore {
         };
         let mut o = conn
             .query_row(
-                "SELECT COUNT(*), SUM(elapsed_seconds), SUM(correct_chars), MAX(wpm) FROM test_results;",
+                "SELECT COUNT(*), SUM(elapsed_seconds), SUM(correct_chars) FROM test_results;",
                 [],
                 |row| {
                     Ok(DetailedOverview {
                         total_tests: row.get::<_, i32>(0)?,
                         total_time_secs: row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
                         total_words_typed: row.get::<_, Option<i64>>(2)?.unwrap_or(0) / 5,
-                        best_wpm: row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
                         ..DetailedOverview::default()
                     })
                 },
             )
             .unwrap_or_default();
+        let best_wpm_sql =
+            format!("SELECT MAX(wpm) FROM test_results WHERE {STANDARD_RESULT_FILTER};");
+        o.best_wpm = conn
+            .query_row(&best_wpm_sql, [], |row| row.get::<_, Option<f64>>(0))
+            .ok()
+            .flatten()
+            .unwrap_or(0.0);
         let (cur, best) = self.calculate_streaks();
         o.current_streak_days = cur;
         o.best_streak_days = best;
@@ -303,45 +312,46 @@ impl StatsStore {
         let Some(conn) = &self.conn else {
             return MomentumStats::default();
         };
+        let agg_sql = format!(
+            "SELECT COUNT(*), MAX(wpm), AVG(wpm), MAX(raw_wpm), AVG(raw_wpm), \
+             MAX(accuracy), AVG(accuracy), MAX(consistency), AVG(consistency) \
+             FROM test_results WHERE {STANDARD_RESULT_FILTER};"
+        );
         let mut m = conn
-            .query_row(
-                "SELECT COUNT(*), MAX(wpm), AVG(wpm), MAX(raw_wpm), AVG(raw_wpm), MAX(accuracy), AVG(accuracy), MAX(consistency), AVG(consistency) FROM test_results;",
-                [],
-                |row| {
-                    let count: i32 = row.get(0)?;
-                    if count == 0 {
-                        return Ok(MomentumStats::default());
-                    }
-                    Ok(MomentumStats {
-                        total_completed: count,
-                        best_wpm: row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
-                        avg_wpm: row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
-                        best_raw: row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
-                        avg_raw: row.get::<_, Option<f64>>(4)?.unwrap_or(0.0),
-                        best_acc: row.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
-                        avg_acc: row.get::<_, Option<f64>>(6)?.unwrap_or(0.0),
-                        best_con: row.get::<_, Option<f64>>(7)?.unwrap_or(0.0),
-                        avg_con: row.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
-                        ..MomentumStats::default()
-                    })
-                },
-            )
+            .query_row(&agg_sql, [], |row| {
+                let count: i32 = row.get(0)?;
+                if count == 0 {
+                    return Ok(MomentumStats::default());
+                }
+                Ok(MomentumStats {
+                    total_completed: count,
+                    best_wpm: row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                    avg_wpm: row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
+                    best_raw: row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                    avg_raw: row.get::<_, Option<f64>>(4)?.unwrap_or(0.0),
+                    best_acc: row.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
+                    avg_acc: row.get::<_, Option<f64>>(6)?.unwrap_or(0.0),
+                    best_con: row.get::<_, Option<f64>>(7)?.unwrap_or(0.0),
+                    avg_con: row.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
+                    ..MomentumStats::default()
+                })
+            })
             .unwrap_or_default();
 
+        let recent_sql = format!(
+            "SELECT AVG(wpm), AVG(raw_wpm), AVG(accuracy), AVG(consistency) FROM \
+             (SELECT wpm, raw_wpm, accuracy, consistency FROM test_results \
+              WHERE {STANDARD_RESULT_FILTER} ORDER BY id DESC LIMIT 10);"
+        );
         if m.total_completed > 0
-            && let Ok((rw, rr, ra, rc)) = conn.query_row(
-                "SELECT AVG(wpm), AVG(raw_wpm), AVG(accuracy), AVG(consistency) FROM \
-                 (SELECT wpm, raw_wpm, accuracy, consistency FROM test_results ORDER BY id DESC LIMIT 10);",
-                [],
-                |row| {
-                    Ok((
-                        row.get::<_, Option<f64>>(0)?.unwrap_or(0.0),
-                        row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
-                        row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
-                        row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
-                    ))
-                },
-            )
+            && let Ok((rw, rr, ra, rc)) = conn.query_row(&recent_sql, [], |row| {
+                Ok((
+                    row.get::<_, Option<f64>>(0)?.unwrap_or(0.0),
+                    row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                    row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
+                    row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                ))
+            })
         {
             m.recent_wpm = rw;
             m.recent_raw = rr;
@@ -945,5 +955,30 @@ mod tests {
         let ov = store.detailed_overview();
         assert_eq!(ov.current_streak_days, 3);
         assert_eq!(ov.best_streak_days, 4);
+    }
+
+    #[test]
+    fn momentum_and_best_wpm_should_ignore_short_legacy_tests() {
+        let store = StatsStore::open_memory();
+        let conn = store.conn.as_ref().unwrap();
+        conn.execute(
+            "INSERT INTO test_results (timestamp, mode, mode_limit, language, wpm, raw_wpm, accuracy, consistency, elapsed_seconds, correct_chars, incorrect_chars, extra_chars, missed_chars, punctuation, numbers)
+             VALUES (1000, 'words', 1, 'english_200', 117.34, 117.34, 100.0, 80.0, 0.51, 5, 0, 0, 0, 0, 0),
+                    (1010, 'time', 10, 'english_200', 95.0, 95.0, 100.0, 75.0, 10.0, 50, 0, 0, 0, 0, 0),
+                    (1020, 'words', 10, 'english_200', 87.99, 87.99, 100.0, 81.0, 6.82, 41, 0, 0, 0, 0, 0),
+                    (1030, 'time', 15, 'english_200', 80.8, 83.2, 98.1, 83.8, 15.0, 82, 2, 0, 0, 0, 0);",
+            [],
+        )
+        .unwrap();
+
+        let ov = store.detailed_overview();
+        assert_eq!(ov.total_tests, 4);
+        assert!((ov.best_wpm - 87.99).abs() < 1e-6);
+
+        let mom = store.momentum_stats();
+        assert_eq!(mom.total_completed, 2);
+        assert!((mom.best_wpm - 87.99).abs() < 1e-6);
+        assert!((mom.avg_wpm - 84.395).abs() < 1e-6);
+        assert!((mom.recent_wpm - 84.395).abs() < 1e-6);
     }
 }
