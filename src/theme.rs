@@ -24,19 +24,42 @@ pub struct Theme {
     pub overflow: Color,
 }
 
-fn srgb_channel_lum(c: u8) -> f32 {
-    let s = c as f32 / 255.0;
-    if s <= 0.03928 {
-        s / 12.92
+pub fn lin_to_srgb(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.003_130_8 {
+        v * 12.92
     } else {
-        ((s + 0.055) / 1.055).powf(2.4)
+        1.055 * v.powf(1.0 / 2.4) - 0.055
     }
 }
 
+pub fn srgb_to_lin(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Steps a color in sRGB lightness while preserving its hue/saturation (unlike linear `Color::mix`).
+pub fn shift_srgb(c: Color, delta: f32) -> Color {
+    Color {
+        r: srgb_to_lin(lin_to_srgb(c.r) + delta),
+        g: srgb_to_lin(lin_to_srgb(c.g) + delta),
+        b: srgb_to_lin(lin_to_srgb(c.b) + delta),
+        a: c.a,
+    }
+}
+
+pub fn color_luminance(c: Color) -> f32 {
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
 fn relative_luminance(hex: u32) -> f32 {
-    let r = srgb_channel_lum(((hex >> 16) & 0xFF) as u8);
-    let g = srgb_channel_lum(((hex >> 8) & 0xFF) as u8);
-    let b = srgb_channel_lum((hex & 0xFF) as u8);
+    let r = srgb_to_lin(((hex >> 16) & 0xFF) as f32 / 255.0);
+    let g = srgb_to_lin(((hex >> 8) & 0xFF) as f32 / 255.0);
+    let b = srgb_to_lin((hex & 0xFF) as f32 / 255.0);
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
@@ -406,12 +429,19 @@ pub fn next_theme_id(current_id: &str) -> &'static str {
 mod tests {
     use super::*;
 
-    fn color_luminance(c: Color) -> f32 {
-        0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
-    }
-
     fn color_contrast(a: Color, b: Color) -> f32 {
         contrast_ratio(color_luminance(a), color_luminance(b))
+    }
+
+    #[test]
+    fn srgb_helpers_should_round_trip_and_shift_lightness() {
+        for v in [0.0_f32, 0.02, 0.25, 0.5, 0.85, 1.0] {
+            let rt = srgb_to_lin(lin_to_srgb(v));
+            assert!((rt - v).abs() < 1e-5, "round trip mismatch for {v}: {rt}");
+        }
+        let base = Color::srgb_u8(40, 44, 52);
+        assert!(color_luminance(shift_srgb(base, 0.05)) > color_luminance(base));
+        assert!(color_luminance(shift_srgb(base, -0.05)) < color_luminance(base));
     }
 
     #[test]

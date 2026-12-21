@@ -13,7 +13,7 @@ use crate::engine::{
 use crate::fonts;
 use crate::icons;
 use crate::motion::{self, DROPDOWN_SPRINGS, STATUS_SPRINGS, ToggleColors, tactile};
-use crate::theme::{Theme, themes};
+use crate::theme::{Theme, color_luminance, shift_srgb, themes};
 
 const VOLUME_STOPS: [u32; 5] = [0, 25, 50, 75, 100];
 
@@ -40,40 +40,8 @@ struct SettingsPal {
     font: Family,
 }
 
-fn lin_to_srgb(v: f32) -> f32 {
-    let v = v.clamp(0.0, 1.0);
-    if v <= 0.003_130_8 {
-        v * 12.92
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-fn srgb_to_lin(v: f32) -> f32 {
-    let v = v.clamp(0.0, 1.0);
-    if v <= 0.040_45 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// Steps a color in sRGB lightness while preserving its hue/saturation (unlike linear `Color::mix`).
-fn shift_srgb(c: Color, delta: f32) -> Color {
-    Color {
-        r: srgb_to_lin(lin_to_srgb(c.r) + delta),
-        g: srgb_to_lin(lin_to_srgb(c.g) + delta),
-        b: srgb_to_lin(lin_to_srgb(c.b) + delta),
-        a: c.a,
-    }
-}
-
-fn srgb_lum(c: Color) -> f32 {
-    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
-}
-
 fn settings_pal(theme: &Theme, font: Family, transparent_bg: bool) -> SettingsPal {
-    let dark = srgb_lum(theme.bg) < 0.25;
+    let dark = color_luminance(theme.bg) < 0.25;
     let dir = if dark { 1.0 } else { -1.0 };
     let ink_ref = if dark { Color::WHITE } else { Color::BLACK };
     let layer1_base = shift_srgb(theme.bg, dir * 0.036);
@@ -137,12 +105,24 @@ fn mono_tnum(sp: &SettingsPal, size: f32, weight: f32) -> TextStyle {
     fonts::style(sp.font, size, weight).features("'tnum' 1")
 }
 
-fn matches_query(query: &str, terms: &[&str]) -> bool {
-    if query.is_empty() {
+fn contains_case_insensitive(haystack: &str, needle_lower: &str) -> bool {
+    if haystack.is_ascii() && needle_lower.is_ascii() {
+        let h = haystack.as_bytes();
+        let n = needle_lower.as_bytes();
+        if n.is_empty() {
+            return true;
+        }
+        return n.len() <= h.len() && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n));
+    }
+    haystack.to_lowercase().contains(needle_lower)
+}
+
+fn matches_query(query_lower: &str, terms: &[&str]) -> bool {
+    if query_lower.is_empty() {
         return true;
     }
-    for tok in query.split_whitespace() {
-        if !terms.iter().any(|t| t.to_lowercase().contains(tok)) {
+    for tok in query_lower.split_whitespace() {
+        if !terms.iter().any(|t| contains_case_insensitive(t, tok)) {
             return false;
         }
     }
@@ -412,6 +392,118 @@ fn caret_card(
     card
 }
 
+struct SliderControlSpec<'a> {
+    key: &'static str,
+    track_key: &'static str,
+    progress_key: &'static str,
+    thumb_lane_key: &'static str,
+    thumb_key: &'static str,
+    title: &'a str,
+    a11y_value: &'a str,
+    width: Option<f32>,
+    value: f64,
+    min: f64,
+    max: f64,
+    frac: f32,
+    enabled: bool,
+    stops: Option<(usize, usize)>,
+}
+
+fn slider_control(
+    spec: SliderControlSpec<'_>,
+    sp: &SettingsPal,
+    on_drag_value: impl Fn(&mut AppState, f32, bool) + 'static,
+) -> El {
+    let frac = spec.frac.clamp(0.0, 1.0);
+    let accent = shift_srgb(sp.accent, 0.02);
+    let thumb_top = shift_srgb(sp.accent, 0.09);
+
+    let mut track = el()
+        .key(spec.track_key)
+        .pin(Some(8.0), Some(13.0), Some(8.0), None)
+        .h(2.0)
+        .radius(1.0)
+        .fill(sp.layer3)
+        .child(
+            el().key(spec.progress_key)
+                .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                .w_frac(frac)
+                .radius(1.0)
+                .fill(accent),
+        );
+    if let Some((stop_count, clamped)) = spec.stops {
+        let dots = (0..stop_count).fold(
+            row()
+                .key("stops")
+                .pin(Some(-4.0), Some(-3.0), Some(-4.0), None)
+                .h(8.0)
+                .justify_between(),
+            |r, i| {
+                r.child(el().size(8.0, 8.0).radius(4.0).fill(if i <= clamped {
+                    accent
+                } else {
+                    sp.marker
+                }))
+            },
+        );
+        track = track.child(dots);
+    }
+
+    let thumb = row()
+        .key(spec.thumb_lane_key)
+        .pin(Some(0.0), Some(6.0), Some(0.0), None)
+        .h(16.0)
+        .child(el().grow(frac))
+        .child(
+            el().key(spec.thumb_key)
+                .size(16.0, 16.0)
+                .radius(8.0)
+                .center()
+                .gradient(thumb_top, sp.accent)
+                .box_shadow(ring_in(sp.border_strong))
+                .child(
+                    el().size(7.0, 7.0)
+                        .radius(3.5)
+                        .fill(sp.ink.alpha(0.92))
+                        .box_shadow(ring_in(Color::BLACK.alpha(0.25))),
+                ),
+        )
+        .child(el().grow(1.0 - frac));
+
+    let mut slider = el().key(spec.key).h(28.0);
+    if let Some(w) = spec.width {
+        slider = slider.w(w);
+    } else {
+        slider = slider.w_full();
+    }
+    slider = slider
+        .role("slider")
+        .label(spec.title.to_owned())
+        .aria_disabled(!spec.enabled)
+        .range_value(spec.value, spec.min, spec.max)
+        .range_step(1.0)
+        .a11y_value(spec.a11y_value.to_owned())
+        .child(
+            row()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .child(track)
+                .child(thumb),
+        );
+    if spec.enabled {
+        slider = slider.cursor(Cursor::Pointer).on_drag(
+            move |s: &mut AppState, g: &mut Drag, tx: &mut Tx| {
+                let x = ((g.x - 8.0) / (g.w - 16.0).max(1.0)).clamp(0.0, 1.0);
+                let save = matches!(g.phase, Phase::Up);
+                tx.instant();
+                on_drag_value(s, x, save);
+            },
+        );
+    } else {
+        slider = slider.cursor(Cursor::Default);
+    }
+    slider
+}
+
 struct SliderSpec<'a> {
     key: &'static str,
     title: &'a str,
@@ -440,84 +532,29 @@ fn stepped_slider(
     let max_idx = stop_count.saturating_sub(1).max(1);
     let clamped = active_stop.min(max_idx);
     let frac = clamped as f32 / max_idx as f32;
-    let accent = shift_srgb(sp.accent, 0.02);
-    let thumb_top = shift_srgb(sp.accent, 0.09);
-
-    let dots = (0..stop_count).fold(
-        row()
-            .key("stops")
-            .pin(Some(-4.0), Some(-3.0), Some(-4.0), None)
-            .h(8.0)
-            .justify_between(),
-        |r, i| {
-            r.child(el().size(8.0, 8.0).radius(4.0).fill(if i <= clamped {
-                accent
-            } else {
-                sp.marker
-            }))
+    let scale = slider_control(
+        SliderControlSpec {
+            key,
+            track_key: "track",
+            progress_key: "progress",
+            thumb_lane_key: "thumb-lane",
+            thumb_key: "thumb",
+            title,
+            a11y_value: summary_label,
+            width: None,
+            value: clamped as f64,
+            min: 0.0,
+            max: max_idx as f64,
+            frac,
+            enabled: true,
+            stops: Some((stop_count, clamped)),
+        },
+        sp,
+        move |s, x, save| {
+            let stop_idx = ((x * max_idx as f32).round() as usize).min(max_idx);
+            on_stop(s, stop_idx, save);
         },
     );
-
-    let track = el()
-        .key("track")
-        .pin(Some(8.0), Some(13.0), Some(8.0), None)
-        .h(2.0)
-        .radius(1.0)
-        .fill(sp.layer3)
-        .child(
-            el().key("progress")
-                .pin(Some(0.0), Some(0.0), None, Some(0.0))
-                .w_frac(frac)
-                .radius(1.0)
-                .fill(accent),
-        )
-        .child(dots);
-
-    let thumb = row()
-        .key("thumb-lane")
-        .pin(Some(0.0), Some(6.0), Some(0.0), None)
-        .h(16.0)
-        .child(el().grow(frac))
-        .child(
-            el().key("thumb")
-                .size(16.0, 16.0)
-                .radius(8.0)
-                .center()
-                .gradient(thumb_top, sp.accent)
-                .box_shadow(ring_in(sp.border_strong))
-                .child(
-                    el().size(7.0, 7.0)
-                        .radius(3.5)
-                        .fill(sp.ink.alpha(0.92))
-                        .box_shadow(ring_in(Color::BLACK.alpha(0.25))),
-                ),
-        )
-        .child(el().grow(1.0 - frac));
-
-    let scale = el()
-        .key(key)
-        .w_full()
-        .h(28.0)
-        .role("slider")
-        .label(title.to_owned())
-        .range_value(clamped as f64, 0.0, max_idx as f64)
-        .range_step(1.0)
-        .a11y_value(summary_label.to_owned())
-        .cursor(Cursor::Pointer)
-        .on_drag(move |s: &mut AppState, g: &mut Drag, tx: &mut Tx| {
-            let x = ((g.x - 8.0) / (g.w - 16.0).max(1.0)).clamp(0.0, 1.0);
-            let idx = (x * max_idx as f32).round() as usize;
-            let stop_idx = idx.min(max_idx);
-            let save = matches!(g.phase, Phase::Up);
-            tx.instant();
-            on_stop(s, stop_idx, save);
-        })
-        .child(
-            row()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .child(track)
-                .child(thumb),
-        );
 
     let prefix = format!("{summary_label}:");
     let full_summary = format!("{prefix} {summary_desc}");
@@ -1478,80 +1515,30 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         let max = crate::config::MAX_BG_OPACITY;
         let pct = s.config.bg_opacity.clamp(min, max);
         let frac = (pct - min) as f32 / (max - min) as f32;
-        let accent = shift_srgb(sp.accent, 0.02);
-        let thumb_top = shift_srgb(sp.accent, 0.09);
-
-        let track = el()
-            .key("opacity-track")
-            .pin(Some(8.0), Some(13.0), Some(8.0), None)
-            .h(2.0)
-            .radius(1.0)
-            .fill(sp.layer3)
-            .child(
-                el().key("opacity-progress")
-                    .pin(Some(0.0), Some(0.0), None, Some(0.0))
-                    .w_frac(frac)
-                    .radius(1.0)
-                    .fill(accent),
-            );
-
-        let thumb = row()
-            .key("opacity-thumb-lane")
-            .pin(Some(0.0), Some(6.0), Some(0.0), None)
-            .h(16.0)
-            .child(el().grow(frac))
-            .child(
-                el().key("opacity-thumb")
-                    .size(16.0, 16.0)
-                    .radius(8.0)
-                    .center()
-                    .gradient(thumb_top, sp.accent)
-                    .box_shadow(ring_in(sp.border_strong))
-                    .child(
-                        el().size(7.0, 7.0)
-                            .radius(3.5)
-                            .fill(sp.ink.alpha(0.92))
-                            .box_shadow(ring_in(Color::BLACK.alpha(0.25))),
-                    ),
-            )
-            .child(el().grow(1.0 - frac));
-
-        let mut slider = el()
-            .key("slider-bg-opacity")
-            .w(180.0)
-            .h(28.0)
-            .role("slider")
-            .label_static("Background opacity")
-            .aria_disabled(!enabled)
-            .range_value(pct as f64, min as f64, max as f64)
-            .range_step(1.0)
-            .a11y_value(format!("{pct}%"))
-            .child(
-                row()
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .child(track)
-                    .child(thumb),
-            );
-        if enabled {
-            slider = slider.cursor(Cursor::Pointer).on_drag(
-                move |s: &mut AppState, g: &mut Drag, tx: &mut Tx| {
-                    let x = ((g.x - 8.0) / (g.w - 16.0).max(1.0)).clamp(0.0, 1.0);
-                    let val = min + (x * (max - min) as f32).round() as u32;
-                    match g.phase {
-                        Phase::Down | Phase::Move => {
-                            tx.instant();
-                            s.set_bg_opacity(val, false);
-                        }
-                        Phase::Up => {
-                            tx.instant();
-                            s.set_bg_opacity(val, true);
-                        }
-                    }
-                },
-            );
-        } else {
-            slider = slider.cursor(Cursor::Default);
-        }
+        let a11y_val = format!("{pct}%");
+        let slider = slider_control(
+            SliderControlSpec {
+                key: "slider-bg-opacity",
+                track_key: "opacity-track",
+                progress_key: "opacity-progress",
+                thumb_lane_key: "opacity-thumb-lane",
+                thumb_key: "opacity-thumb",
+                title: "Background opacity",
+                a11y_value: &a11y_val,
+                width: Some(180.0),
+                value: pct as f64,
+                min: min as f64,
+                max: max as f64,
+                frac,
+                enabled,
+                stops: None,
+            },
+            &sp,
+            move |s, x, save| {
+                let val = min + (x * (max - min) as f32).round() as u32;
+                s.set_bg_opacity(val, save);
+            },
+        );
 
         let badge = el()
             .key("opacity-badge")
@@ -2647,5 +2634,13 @@ mod tests {
     #[test]
     fn dropdown_accessible_name_should_map_font_family() {
         assert_eq!(dropdown_accessible_name("font_family"), "Font family");
+    }
+
+    #[test]
+    fn matches_query_should_match_ascii_and_unicode_case_insensitively() {
+        assert!(matches_query("", &["Theme"]));
+        assert!(matches_query("theme dark", &["Theme", "DARK"]));
+        assert!(!matches_query("theme light", &["Theme", "DARK"]));
+        assert!(matches_query("café", &["CAFÉ Mono"]));
     }
 }
