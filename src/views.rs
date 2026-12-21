@@ -301,6 +301,7 @@ pub fn app_view(
                 .pt(TITLEBAR_HEIGHT)
                 .pb(24.0)
                 .transition(Transition::none())
+                .frame_motion(Anim::INSTANT)
                 .child_exit(Transition::none())
                 .child_exit_motion(Anim::INSTANT);
             if is_typing {
@@ -883,6 +884,7 @@ fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
         .key("mode-capsule")
         .gap(12.0)
         .items_center()
+        .frame_motion(Anim::INSTANT)
         .opacity(if interactive { 1.0 } else { 0.0 })
         .opacity_motion(Curve::tween(
             if interactive {
@@ -999,11 +1001,13 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_center()
         .pt(82.0)
         .transition(Transition::none())
+        .frame_motion(Anim::INSTANT)
         .child(
             col()
                 .w(arena_w)
                 .gap(18.0)
                 .items_center()
+                .frame_motion(Anim::INSTANT)
                 .child(hud_row)
                 .child(canvas),
         )
@@ -1616,6 +1620,7 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_center()
         .pt(12.0)
         .transition(Transition::none())
+        .frame_motion(Anim::INSTANT)
         .instant_changes()
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
@@ -2377,6 +2382,7 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .items_center()
         .pt(TITLEBAR_HEIGHT)
         .transition(Transition::none())
+        .frame_motion(Anim::INSTANT)
         .instant_changes()
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
@@ -2636,6 +2642,7 @@ fn app_footer(key: &'static str, win_w: f32, interactive: bool, font: Family, th
         .w(footer_w)
         .items_center()
         .justify_between()
+        .frame_motion(Anim::INSTANT)
         .opacity(if interactive { 1.0 } else { 0.0 })
         .opacity_motion(Curve::tween(
             if interactive {
@@ -2649,6 +2656,7 @@ fn app_footer(key: &'static str, win_w: f32, interactive: bool, font: Family, th
             row()
                 .gap(12.0)
                 .items_center()
+                .frame_motion(Anim::INSTANT)
                 .child(palette_btn)
                 .child(stats_btn)
                 .child(settings_btn)
@@ -2658,6 +2666,7 @@ fn app_footer(key: &'static str, win_w: f32, interactive: bool, font: Family, th
             row()
                 .gap(12.0)
                 .items_center()
+                .frame_motion(Anim::INSTANT)
                 .child(theme_btn)
                 .child(version_btn),
         )

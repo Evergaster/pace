@@ -1399,6 +1399,10 @@ fn on_window_geometry(s: &mut AppState, geo: rune::WindowGeometry, tx: &mut Tx) 
         tx.wake_at(due);
     }
 
+    if view_changed || cfg_changed {
+        tx.instant();
+    }
+
     view_changed
 }
 
