@@ -69,6 +69,7 @@ pub struct AppState {
     pub reset_reset_at: Option<f64>,
     pub toast_msg: Option<String>,
     pub toast_clear_at: Option<f64>,
+    pub pending_geometry_save_at: Option<f64>,
 
     pub last_result_is_pb: bool,
     pub last_result_pb_ref: f64,
@@ -160,6 +161,7 @@ impl AppState {
             reset_reset_at: None,
             toast_msg: startup_toast,
             toast_clear_at: None,
+            pending_geometry_save_at: None,
             last_result_is_pb: false,
             last_result_pb_ref: 0.0,
             result_action_hover: None,
@@ -344,6 +346,9 @@ impl AppState {
             tx.wake_at(due);
         }
         if let Some(due) = self.update_cmd_copy_failed_at {
+            tx.wake_at(due);
+        }
+        if let Some(due) = self.pending_geometry_save_at {
             tx.wake_at(due);
         }
         if let Some(due) = self.block_glyph_ready_at {
@@ -935,6 +940,13 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
 
+    if let Some(due) = s.pending_geometry_save_at
+        && now >= due
+    {
+        s.pending_geometry_save_at = None;
+        s.save_config();
+    }
+
     if let Some(due) = s.fail_restart_at
         && now >= due
         && s.engine.state == EngineState::Failed
@@ -1260,6 +1272,53 @@ Usage:
     );
 }
 
+fn logical_window_size(physical_size: (u32, u32), scale_factor: f64) -> Option<(i32, i32)> {
+    if physical_size.0 == 0 || physical_size.1 == 0 {
+        return None;
+    }
+    if !scale_factor.is_finite() || scale_factor <= 0.0 {
+        return None;
+    }
+    let w = ((physical_size.0 as f64) / scale_factor).round() as i32;
+    let h = ((physical_size.1 as f64) / scale_factor).round() as i32;
+    Some((w.clamp(640, 7680), h.clamp(480, 4320)))
+}
+
+fn on_window_geometry(s: &mut AppState, geo: rune::WindowGeometry, tx: &mut Tx) -> bool {
+    let mut cfg_changed = false;
+    let mut view_changed = false;
+
+    if s.config.window_maximized != geo.maximized && !geo.full_screen {
+        s.config.window_maximized = geo.maximized;
+        cfg_changed = true;
+    }
+
+    if let Some((w, h)) = logical_window_size(geo.physical_size, geo.scale_factor) {
+        let new_wf = w as f32;
+        if (s.window_w - new_wf).abs() >= 1.0 {
+            s.window_w = new_wf;
+            s.refresh_layout();
+            view_changed = true;
+        }
+        if !geo.maximized
+            && !geo.full_screen
+            && (s.config.window_width != w || s.config.window_height != h)
+        {
+            s.config.window_width = w;
+            s.config.window_height = h;
+            cfg_changed = true;
+        }
+    }
+
+    if cfg_changed {
+        let due = tx.clock() + 0.6;
+        s.pending_geometry_save_at = Some(due);
+        tx.wake_at(due);
+    }
+
+    view_changed
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(first) = args.first() {
@@ -1315,5 +1374,22 @@ fn main() {
     rune::App::new(spec)
         .titlebar(titlebar)
         .color_scheme(rune::ColorScheme::Dark)
+        .maximized(cfg.window_maximized)
+        .on_window_geometry(on_window_geometry)
         .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logical_window_size_should_convert_and_clamp_valid_geometry() {
+        assert_eq!(logical_window_size((1280, 720), 1.0), Some((1280, 720)));
+        assert_eq!(logical_window_size((1600, 900), 1.25), Some((1280, 720)));
+        assert_eq!(logical_window_size((300, 200), 1.0), Some((640, 480)));
+        assert_eq!(logical_window_size((0, 720), 1.0), None);
+        assert_eq!(logical_window_size((1280, 720), 0.0), None);
+        assert_eq!(logical_window_size((1280, 720), f64::NAN), None);
+    }
 }
