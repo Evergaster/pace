@@ -18,9 +18,9 @@ pub const SCROLL_SPRING: Spring = Spring::new(0.24, 0.0);
 pub const DROPDOWN_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.16, 0.0), Spring::new(0.10, 0.0));
 pub const MODAL_SPRINGS: SpringPair =
-    SpringPair::new(Spring::new(0.18, 0.0), Spring::new(0.12, 0.0));
+    SpringPair::new(Spring::new(0.24, 0.0), Spring::new(0.15, 0.0));
 pub const TOAST_SPRINGS: SpringPair =
-    SpringPair::new(Spring::new(0.20, 0.0), Spring::new(0.12, 0.0));
+    SpringPair::new(Spring::new(0.22, 0.0), Spring::new(0.14, 0.0));
 pub const PB_CROWN_SPRINGS: SpringPair =
     SpringPair::new(Spring::new(0.24, 0.18), Spring::new(0.12, 0.0));
 pub const STATUS_SPRINGS: SpringPair =

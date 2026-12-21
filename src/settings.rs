@@ -2479,8 +2479,6 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         .h_full()
         .fill(sp.bg)
         .transition(Transition::none())
-        .child_exit(Transition::none())
-        .child_exit_motion(Anim::INSTANT)
         .child(scroller);
 
     if let Some(dd_id) = s.settings_dropdown

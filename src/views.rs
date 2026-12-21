@@ -312,15 +312,21 @@ pub fn app_view(
         Page::Settings => crate::settings::settings_page(s, win_w, system_scale, t),
     };
 
+    let page_host = el()
+        .key("page-host")
+        .w_full()
+        .h_full()
+        .instant_entrances()
+        .child_exit(Transition::none())
+        .child_exit_motion(Anim::INSTANT)
+        .child(body);
+
     let mut root = col()
         .key("pace-root")
         .w_full()
         .h_full()
         .fill(t.bg)
-        .instant_entrances()
-        .child_exit(Transition::none())
-        .child_exit_motion(Anim::INSTANT)
-        .child(body)
+        .child(page_host)
         .child(window_controls_bar(t, show_controls, maximized));
 
     if s.changelog_open {
@@ -394,7 +400,7 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
             ..Shadow::default()
         })
         .animated_changes()
-        .transition(Transition::scale(0.96).springs(MODAL_SPRINGS))
+        .transition(Transition::scale(0.94).springs(MODAL_SPRINGS))
         .child(
             row()
                 .w_full()
