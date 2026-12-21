@@ -1,9 +1,12 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 
 const MAX_VOICES: usize = 16;
+const REOPEN_COOLDOWN: Duration = Duration::from_secs(2);
 
 const NK_CREAMS: [&[u8]; 6] = [
     include_bytes!("../assets/sounds/nk_creams/1.wav"),
@@ -288,10 +291,36 @@ where
     }
 }
 
-fn open_output_stream() -> Option<(Stream, Arc<Mutex<Mixer>>)> {
+fn should_reopen_stream(
+    want_active: bool,
+    has_stream: bool,
+    stream_failed: bool,
+    last_attempt: Option<Instant>,
+    now: Instant,
+) -> bool {
+    if !want_active {
+        return false;
+    }
+    if has_stream && !stream_failed {
+        return false;
+    }
+    match last_attempt {
+        Some(prev) => now.saturating_duration_since(prev) >= REOPEN_COOLDOWN,
+        None => true,
+    }
+}
+
+fn open_output_stream(
+    stream_failed: Arc<AtomicBool>,
+    last_error: Arc<Mutex<Option<String>>>,
+) -> Result<(Stream, Arc<Mutex<Mixer>>), String> {
     let host = cpal::default_host();
-    let device = host.default_output_device()?;
-    let supported = device.default_output_config().ok()?;
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| "No audio output device available".to_owned())?;
+    let supported = device
+        .default_output_config()
+        .map_err(|e| format!("Audio output config unavailable: {e}"))?;
     let sample_format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let channels = config.channels as usize;
@@ -299,14 +328,25 @@ fn open_output_stream() -> Option<(Stream, Arc<Mutex<Mixer>>)> {
 
     let mixer = Arc::new(Mutex::new(Mixer::new(out_rate)));
     let cb_mixer = Arc::clone(&mixer);
-    let err_fn = |err| {
-        let _ = err;
+    let err_flag = Arc::clone(&stream_failed);
+    let err_msg = Arc::clone(&last_error);
+    let err_fn = move |err| {
+        err_flag.store(true, Ordering::Release);
+        if let Ok(mut guard) = err_msg.lock() {
+            *guard = Some(format!("Audio stream error: {err}"));
+        }
     };
 
     let stream = match sample_format {
         SampleFormat::F32 => device.build_output_stream(
             config,
             move |data: &mut [f32], _| render_buffer(data, channels, &cb_mixer),
+            err_fn,
+            None,
+        ),
+        SampleFormat::F64 => device.build_output_stream(
+            config,
+            move |data: &mut [f64], _| render_buffer(data, channels, &cb_mixer),
             err_fn,
             None,
         ),
@@ -322,12 +362,30 @@ fn open_output_stream() -> Option<(Stream, Arc<Mutex<Mixer>>)> {
             err_fn,
             None,
         ),
-        _ => return None,
+        SampleFormat::I32 => device.build_output_stream(
+            config,
+            move |data: &mut [i32], _| render_buffer(data, channels, &cb_mixer),
+            err_fn,
+            None,
+        ),
+        SampleFormat::U32 => device.build_output_stream(
+            config,
+            move |data: &mut [u32], _| render_buffer(data, channels, &cb_mixer),
+            err_fn,
+            None,
+        ),
+        other => return Err(format!("Unsupported audio sample format: {other:?}")),
     }
-    .ok()?;
+    .map_err(|e| format!("Failed to open audio stream: {e}"))?;
 
-    stream.play().ok()?;
-    Some((stream, mixer))
+    stream
+        .play()
+        .map_err(|e| format!("Failed to start audio stream: {e}"))?;
+    stream_failed.store(false, Ordering::Release);
+    if let Ok(mut guard) = last_error.lock() {
+        *guard = None;
+    }
+    Ok((stream, mixer))
 }
 
 pub struct SoundManager {
@@ -335,6 +393,9 @@ pub struct SoundManager {
     pub volume: f64,
     stream: Option<Stream>,
     mixer: Option<Arc<Mutex<Mixer>>>,
+    stream_failed: Arc<AtomicBool>,
+    last_error: Arc<Mutex<Option<String>>>,
+    last_reopen_at: Option<Instant>,
 }
 
 impl SoundManager {
@@ -344,38 +405,94 @@ impl SoundManager {
             volume: volume.clamp(0.0, 1.0),
             stream: None,
             mixer: None,
+            stream_failed: Arc::new(AtomicBool::new(false)),
+            last_error: Arc::new(Mutex::new(None)),
+            last_reopen_at: None,
         };
-        mgr.sync_backend();
+        mgr.sync_backend(true);
         mgr
     }
 
     pub fn set_pack(&mut self, pack: &str) {
         self.pack = pack.to_owned();
-        self.sync_backend();
+        self.sync_backend(true);
     }
 
     pub fn set_volume(&mut self, volume: f64) {
         self.volume = volume.clamp(0.0, 1.0);
     }
 
-    fn sync_backend(&mut self) {
+    pub fn status_message(&self) -> Option<String> {
+        if self.pack == "off" {
+            return None;
+        }
+        if let Ok(guard) = self.last_error.lock()
+            && let Some(msg) = guard.as_ref()
+        {
+            return Some(msg.clone());
+        }
+        if self.stream.is_none() || self.stream_failed.load(Ordering::Acquire) {
+            return Some("Audio output unavailable".to_owned());
+        }
+        None
+    }
+
+    fn sync_backend(&mut self, force: bool) {
         let want_active = self.pack != "off";
-        if want_active && self.stream.is_none() {
-            let _ = packs();
-            if let Some((stream, mixer)) = open_output_stream() {
+        if !want_active {
+            self.stream = None;
+            self.mixer = None;
+            self.stream_failed.store(false, Ordering::Release);
+            self.last_reopen_at = None;
+            if let Ok(mut guard) = self.last_error.lock() {
+                *guard = None;
+            }
+            return;
+        }
+
+        let now = Instant::now();
+        let failed = self.stream_failed.load(Ordering::Acquire);
+        let should_try = if force {
+            self.stream.is_none() || failed
+        } else {
+            should_reopen_stream(
+                want_active,
+                self.stream.is_some(),
+                failed,
+                self.last_reopen_at,
+                now,
+            )
+        };
+        if !should_try {
+            return;
+        }
+
+        // Drop the broken stream before reopening so the audio backend releases it cleanly.
+        self.stream = None;
+        self.mixer = None;
+        self.last_reopen_at = Some(now);
+        let _ = packs();
+        match open_output_stream(
+            Arc::clone(&self.stream_failed),
+            Arc::clone(&self.last_error),
+        ) {
+            Ok((stream, mixer)) => {
                 self.stream = Some(stream);
                 self.mixer = Some(mixer);
             }
-        } else if !want_active {
-            self.stream = None;
-            self.mixer = None;
+            Err(err) => {
+                if let Ok(mut guard) = self.last_error.lock() {
+                    *guard = Some(err);
+                }
+            }
         }
     }
 
-    pub fn play_click(&self) {
+    pub fn play_click(&mut self) {
         if self.pack == "off" || self.volume <= 0.001 {
             return;
         }
+        self.sync_backend(false);
         let Some(mixer) = self.mixer.as_ref() else {
             return;
         };
@@ -424,5 +541,39 @@ mod tests {
         let _ = mixer.next_frame();
         let _ = mixer.next_frame();
         assert!(!mixer.has_active());
+    }
+
+    #[test]
+    fn should_reopen_stream_should_rate_limit_recovery_attempts() {
+        let t0 = Instant::now();
+        // Disabled sound never reopens.
+        assert!(!should_reopen_stream(false, false, true, None, t0));
+        // Healthy active stream does not reopen.
+        assert!(!should_reopen_stream(true, true, false, None, t0));
+        // Missing or failed stream reopens on first attempt.
+        assert!(should_reopen_stream(true, false, false, None, t0));
+        assert!(should_reopen_stream(true, true, true, None, t0));
+        // Respects cooldown window after a recent attempt.
+        assert!(!should_reopen_stream(
+            true,
+            true,
+            true,
+            Some(t0),
+            t0 + Duration::from_millis(500)
+        ));
+        assert!(should_reopen_stream(
+            true,
+            true,
+            true,
+            Some(t0),
+            t0 + REOPEN_COOLDOWN
+        ));
+        assert!(should_reopen_stream(
+            true,
+            false,
+            false,
+            Some(t0),
+            t0 + REOPEN_COOLDOWN
+        ));
     }
 }

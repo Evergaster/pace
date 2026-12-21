@@ -1463,6 +1463,34 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             &sp,
         )
     };
+    let sound_status_row = || {
+        let msg = s.sound.status_message()?;
+        Some(
+            row()
+                .key("row-sound-status")
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap(16.0)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text("Audio status")
+                                .font(mono(&sp, 13.0, 500.0))
+                                .color(sp.error),
+                        )
+                        .child(
+                            text(msg)
+                                .font(mono(&sp, 12.0, 400.0))
+                                .color(sp.muted)
+                                .wrap(),
+                        ),
+                ),
+        )
+    };
     let vol_row = || {
         let cur = (s.sound.volume * 100.0).round() as u32;
         let stop = nearest_stop(cur, VOLUME_STOPS);
@@ -1691,6 +1719,9 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             sound_rows.push(vol_row());
         }
         if !sound_rows.is_empty() {
+            if let Some(status) = sound_status_row() {
+                sound_rows.push(status);
+            }
             groups.push(section_group("grp-sound", "Sound", &sp, sound_rows));
         }
 
@@ -1793,12 +1824,11 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 visible_dropdowns.extend(["mode", "limit", "language", "min_acc"]);
             }
             "sound" => {
-                groups.push(section_group(
-                    "grp-sound",
-                    "Audio",
-                    &sp,
-                    vec![sound_row(), vol_row()],
-                ));
+                let mut rows = vec![sound_row(), vol_row()];
+                if let Some(status) = sound_status_row() {
+                    rows.push(status);
+                }
+                groups.push(section_group("grp-sound", "Audio", &sp, rows));
                 visible_dropdowns.push("sound");
             }
             "shortcuts" => {
