@@ -1,5 +1,7 @@
+use std::cmp::Ordering;
 use std::env;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -9,6 +11,7 @@ use rune::Waker;
 
 pub const REPO: &str = "fahadshahbaz/pace";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const ICON_SIZE_DIR: &str = "1024x1024";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseInfo {
@@ -28,14 +31,92 @@ pub enum UpdateStatus {
 
 pub type UpdateSlot = Arc<Mutex<Option<UpdateStatus>>>;
 
-fn parse_semver(s: &str) -> Option<(u64, u64, u64)> {
-    let trimmed = s.trim().trim_start_matches('v').trim_start_matches('V');
-    let core = trimmed.split(['-', '+']).next()?;
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PreId {
+    Num(u64),
+    Str(String),
+}
+
+impl Ord for PreId {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Num(a), Self::Num(b)) => a.cmp(b),
+            (Self::Num(_), Self::Str(_)) => Ordering::Less,
+            (Self::Str(_), Self::Num(_)) => Ordering::Greater,
+            (Self::Str(a), Self::Str(b)) => a.cmp(b),
+        }
+    }
+}
+
+impl PartialOrd for PreId {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SemVer {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    pre: Vec<PreId>,
+}
+
+impl Ord for SemVer {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.major, self.minor, self.patch)
+            .cmp(&(other.major, other.minor, other.patch))
+            .then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
+                (true, true) => Ordering::Equal,
+                (true, false) => Ordering::Greater,
+                (false, true) => Ordering::Less,
+                (false, false) => self.pre.cmp(&other.pre),
+            })
+    }
+}
+
+impl PartialOrd for SemVer {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+fn parse_semver(s: &str) -> Option<SemVer> {
+    let trimmed = s.trim().trim_start_matches(['v', 'V']);
+    let no_build = trimmed.split('+').next()?;
+    let (core, pre_str) = match no_build.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (no_build, None),
+    };
     let mut parts = core.split('.');
     let major = parts.next()?.parse::<u64>().ok()?;
     let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
     let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
-    Some((major, minor, patch))
+    if parts.next().is_some() {
+        return None;
+    }
+    let mut pre = Vec::new();
+    if let Some(p) = pre_str {
+        if p.is_empty() {
+            return None;
+        }
+        for id in p.split('.') {
+            if id.is_empty() {
+                return None;
+            }
+            if id.bytes().all(|b| b.is_ascii_digit()) {
+                pre.push(PreId::Num(id.parse::<u64>().ok()?));
+            } else {
+                pre.push(PreId::Str(id.to_owned()));
+            }
+        }
+    }
+    Some(SemVer {
+        major,
+        minor,
+        patch,
+        pre,
+    })
 }
 
 pub fn is_newer_version(latest: &str, current: &str) -> bool {
@@ -45,40 +126,229 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
     }
 }
 
-fn extract_json_string(json: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{key}\"");
-    let start = json.find(&needle)?;
-    let after_key = json.get(start + needle.len()..)?;
-    let colon = after_key.find(':')?;
-    let after_colon = after_key.get(colon + 1..)?.trim_start();
-    let rest = after_colon.strip_prefix('"')?;
+struct JsonScanner<'a> {
+    src: &'a [u8],
+    pos: usize,
+}
 
-    let mut out = String::new();
-    let mut chars = rest.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => return Some(out),
-            '\\' => match chars.next() {
-                Some('"') => out.push('"'),
-                Some('\\') => out.push('\\'),
-                Some('/') => out.push('/'),
-                Some(other) => out.push(other),
-                None => return None,
-            },
-            other => out.push(other),
+impl<'a> JsonScanner<'a> {
+    fn new(s: &'a str) -> Self {
+        Self {
+            src: s.as_bytes(),
+            pos: 0,
         }
     }
-    None
+
+    fn peek(&self) -> Option<u8> {
+        self.src.get(self.pos).copied()
+    }
+
+    fn bump(&mut self) -> Option<u8> {
+        let b = self.peek()?;
+        self.pos += 1;
+        Some(b)
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            self.pos += 1;
+        }
+    }
+
+    fn parse_hex4(&mut self) -> Option<u16> {
+        let bytes = self.src.get(self.pos..self.pos + 4)?;
+        let s = std::str::from_utf8(bytes).ok()?;
+        let val = u16::from_str_radix(s, 16).ok()?;
+        self.pos += 4;
+        Some(val)
+    }
+
+    fn parse_string(&mut self) -> Option<String> {
+        if self.bump()? != b'"' {
+            return None;
+        }
+        let start = self.pos;
+        let mut out = String::new();
+        let mut seg_start = start;
+        while let Some(b) = self.bump() {
+            match b {
+                b'"' => {
+                    let tail = std::str::from_utf8(&self.src[seg_start..self.pos - 1]).ok()?;
+                    out.push_str(tail);
+                    return Some(out);
+                }
+                b'\\' => {
+                    let seg = std::str::from_utf8(&self.src[seg_start..self.pos - 1]).ok()?;
+                    out.push_str(seg);
+                    match self.bump()? {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000C}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let code = self.parse_hex4()?;
+                            if (0xD800..=0xDBFF).contains(&code) {
+                                if self.bump()? != b'\\' || self.bump()? != b'u' {
+                                    return None;
+                                }
+                                let low = self.parse_hex4()?;
+                                if !(0xDC00..=0xDFFF).contains(&low) {
+                                    return None;
+                                }
+                                let cp = 0x10000
+                                    + (((u32::from(code) - 0xD800) << 10)
+                                        | (u32::from(low) - 0xDC00));
+                                out.push(char::from_u32(cp)?);
+                            } else {
+                                out.push(char::from_u32(u32::from(code))?);
+                            }
+                        }
+                        _ => return None,
+                    }
+                    seg_start = self.pos;
+                }
+                0x00..=0x1F => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn skip_value(&mut self) -> Option<()> {
+        self.skip_ws();
+        match self.peek()? {
+            b'"' => {
+                self.parse_string()?;
+                Some(())
+            }
+            b'{' => {
+                self.bump();
+                self.skip_ws();
+                if self.peek() == Some(b'}') {
+                    self.bump();
+                    return Some(());
+                }
+                loop {
+                    self.skip_ws();
+                    self.parse_string()?;
+                    self.skip_ws();
+                    if self.bump()? != b':' {
+                        return None;
+                    }
+                    self.skip_value()?;
+                    self.skip_ws();
+                    match self.bump()? {
+                        b',' => continue,
+                        b'}' => return Some(()),
+                        _ => return None,
+                    }
+                }
+            }
+            b'[' => {
+                self.bump();
+                self.skip_ws();
+                if self.peek() == Some(b']') {
+                    self.bump();
+                    return Some(());
+                }
+                loop {
+                    self.skip_value()?;
+                    self.skip_ws();
+                    match self.bump()? {
+                        b',' => continue,
+                        b']' => return Some(()),
+                        _ => return None,
+                    }
+                }
+            }
+            b't' => self.consume_literal(b"true"),
+            b'f' => self.consume_literal(b"false"),
+            b'n' => self.consume_literal(b"null"),
+            b'-' | b'0'..=b'9' => {
+                while matches!(
+                    self.peek(),
+                    Some(b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
+                ) {
+                    self.pos += 1;
+                }
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    fn consume_literal(&mut self, lit: &[u8]) -> Option<()> {
+        let slice = self.src.get(self.pos..self.pos + lit.len())?;
+        if slice == lit {
+            self.pos += lit.len();
+            Some(())
+        } else {
+            None
+        }
+    }
+}
+
+fn is_allowed_release_url(url: &str) -> bool {
+    let prefix = format!("https://github.com/{REPO}/");
+    url.starts_with(&prefix)
+        && !url.contains('\\')
+        && !url.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
 }
 
 pub fn parse_latest_release(json: &str) -> Option<ReleaseInfo> {
-    let tag = extract_json_string(json, "tag_name")?;
-    let version = tag.trim().trim_start_matches('v').to_owned();
-    if version.is_empty() {
+    let mut sc = JsonScanner::new(json);
+    sc.skip_ws();
+    if sc.bump()? != b'{' {
         return None;
     }
-    let html_url = extract_json_string(json, "html_url")
-        .filter(|u| u.starts_with("https://"))
+
+    let mut tag: Option<String> = None;
+    let mut html_url: Option<String> = None;
+    sc.skip_ws();
+    if sc.peek() != Some(b'}') {
+        loop {
+            sc.skip_ws();
+            let key = sc.parse_string()?;
+            sc.skip_ws();
+            if sc.bump()? != b':' {
+                return None;
+            }
+            sc.skip_ws();
+            match key.as_str() {
+                "tag_name" => {
+                    if tag.is_some() {
+                        return None;
+                    }
+                    tag = Some(sc.parse_string()?);
+                }
+                "html_url" => {
+                    if html_url.is_some() {
+                        return None;
+                    }
+                    html_url = Some(sc.parse_string()?);
+                }
+                _ => sc.skip_value()?,
+            }
+            sc.skip_ws();
+            match sc.bump()? {
+                b',' => continue,
+                b'}' => break,
+                _ => return None,
+            }
+        }
+    }
+
+    let tag = tag?;
+    let version = tag.trim().trim_start_matches(['v', 'V']).to_owned();
+    if version.is_empty() || parse_semver(&version).is_none() {
+        return None;
+    }
+    let html_url = html_url
+        .filter(|u| is_allowed_release_url(u))
         .unwrap_or_else(|| format!("https://github.com/{REPO}/releases/tag/{tag}"));
     Some(ReleaseInfo {
         version,
@@ -93,8 +363,10 @@ pub fn check_latest_release() -> Result<ReleaseInfo, String> {
     let out = Command::new("curl")
         .args([
             "-fsSL",
-            "--max-time",
+            "--connect-timeout",
             "5",
+            "--max-time",
+            "10",
             "-H",
             "Accept: application/vnd.github+json",
             "-H",
@@ -170,23 +442,121 @@ fn linux_arch() -> Result<&'static str, String> {
     }
 }
 
-fn is_dir_writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".pace-write-check-{}", std::process::id()));
-    match fs::write(&probe, b"") {
-        Ok(()) => {
-            let _ = fs::remove_file(&probe);
-            true
+struct TempDirGuard {
+    path: PathBuf,
+}
+
+impl TempDirGuard {
+    fn create(prefix: &str) -> Result<Self, String> {
+        let base = env::temp_dir();
+        let template = base.join(format!("{prefix}-XXXXXX"));
+        let mut bytes = template.as_os_str().to_string_lossy().into_owned().into_bytes();
+        bytes.push(0);
+        // SAFETY: `bytes` is a valid NUL-terminated mutable buffer ending in XXXXXX.
+        let ptr = unsafe { libc::mkdtemp(bytes.as_mut_ptr().cast::<libc::c_char>()) };
+        if ptr.is_null() {
+            return Err("cannot create private temp dir".to_owned());
         }
-        Err(_) => false,
+        bytes.pop();
+        let path_str = String::from_utf8_lossy(&bytes).into_owned();
+        Ok(Self {
+            path: PathBuf::from(path_str),
+        })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
     }
 }
 
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+struct TempFileGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl TempFileGuard {
+    fn create(dir: &Path, prefix: &str) -> Result<(Self, File), String> {
+        let template = dir.join(format!("{prefix}-XXXXXX"));
+        let mut bytes = template.as_os_str().to_string_lossy().into_owned().into_bytes();
+        bytes.push(0);
+        // SAFETY: `bytes` is a valid NUL-terminated mutable buffer ending in XXXXXX.
+        let fd = unsafe { libc::mkstemp(bytes.as_mut_ptr().cast::<libc::c_char>()) };
+        if fd < 0 {
+            return Err(format!(
+                "cannot create temp file in {}: {}",
+                dir.display(),
+                std::io::Error::last_os_error()
+            ));
+        }
+        bytes.pop();
+        let path = PathBuf::from(String::from_utf8_lossy(&bytes).into_owned());
+        // SAFETY: `mkstemp` returned a valid, owned file descriptor.
+        let file = unsafe {
+            use std::os::unix::io::FromRawFd;
+            File::from_raw_fd(fd)
+        };
+        Ok((Self { path, armed: true }, file))
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn is_dir_writable(dir: &Path) -> bool {
+    TempFileGuard::create(dir, ".pace-probe").is_ok()
+}
+
+fn open_regular_nofollow(path: &Path) -> Result<File, String> {
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    if !meta.file_type().is_file() {
+        return Err(format!("refusing non-regular file {}", path.display()));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    opts.open(path)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))
+}
+
 fn expected_sha256(sums: &str, asset: &str) -> Option<String> {
-    for line in sums.lines() {
+    for raw_line in sums.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
         let mut parts = line.split_whitespace();
-        let hash = parts.next()?;
-        let name = parts.next()?.trim_start_matches('*');
-        if name == asset && hash.len() == 64 {
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(raw_name) = parts.next() else {
+            continue;
+        };
+        let name = raw_name.trim_start_matches('*');
+        if name == asset && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Some(hash.to_ascii_lowercase());
         }
     }
@@ -208,14 +578,92 @@ fn compute_sha256(path: &Path) -> Result<String, String> {
         .ok_or_else(|| "empty sha256sum output".to_owned())
 }
 
+fn escape_desktop_exec_path(exe: &Path) -> String {
+    let s = exe.to_string_lossy();
+    let needs_quotes = s
+        .chars()
+        .any(|c| matches!(c, ' ' | '\t' | '\n' | '"' | '\'' | '\\' | '>' | '<' | '~' | '|' | '&' | ';' | '$' | '*' | '?' | '#' | '(' | ')' | '`'));
+    if !needs_quotes {
+        return s.into_owned();
+    }
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' | '`' | '$' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '%' => out.push_str("%%"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn render_desktop_entry(template: &str, exe_path: &Path) -> String {
+    let exec_val = escape_desktop_exec_path(exe_path);
+    let mut out = String::with_capacity(template.len() + exec_val.len());
+    let mut replaced = false;
+    for line in template.lines() {
+        if !replaced && line.starts_with("Exec=") {
+            out.push_str("Exec=");
+            out.push_str(&exec_val);
+            replaced = true;
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    if !replaced {
+        out.push_str("Exec=");
+        out.push_str(&exec_val);
+        out.push('\n');
+    }
+    out
+}
+
+fn write_file_atomic(dst: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    let parent = dst
+        .parent()
+        .ok_or_else(|| format!("invalid destination {}", dst.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    let (mut guard, mut file) = TempFileGuard::create(parent, ".pace-asset")?;
+    file.write_all(bytes)
+        .map_err(|e| format!("cannot write {}: {e}", dst.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(guard.path(), fs::Permissions::from_mode(mode));
+    }
+    drop(file);
+    fs::rename(guard.path(), dst)
+        .map_err(|e| format!("cannot install {}: {e}", dst.display()))?;
+    guard.disarm();
+    Ok(())
+}
+
 fn install_data_asset(src: &Path, dst: &Path) {
-    if !src.exists() {
+    let Ok(mut file) = open_regular_nofollow(src) else {
         return;
+    };
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_ok() {
+        let _ = write_file_atomic(dst, &buf, 0o644);
     }
-    if let Some(parent) = dst.parent() {
-        let _ = fs::create_dir_all(parent);
+}
+
+fn install_desktop_entry(src: &Path, dst: &Path, exe_path: &Path) {
+    let Ok(mut file) = open_regular_nofollow(src) else {
+        return;
+    };
+    let mut template = String::new();
+    if file.read_to_string(&mut template).is_ok() {
+        let rendered = render_desktop_entry(&template, exe_path);
+        let _ = write_file_atomic(dst, rendered.as_bytes(), 0o644);
     }
-    let _ = fs::copy(src, dst);
 }
 
 pub fn run_cli_update() -> Result<(), String> {
@@ -252,97 +700,110 @@ pub fn run_cli_update() -> Result<(), String> {
         release.tag
     );
 
-    let tmp_dir = env::temp_dir().join(format!("pace-update-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&tmp_dir);
-    fs::create_dir_all(&tmp_dir).map_err(|e| format!("cannot create temp dir: {e}"))?;
+    let tmp_dir = TempDirGuard::create("pace-update")?;
+    let archive = tmp_dir.path().join(&asset);
+    let sums_path = tmp_dir.path().join("SHA256SUMS");
 
-    let result = (|| {
-        let archive = tmp_dir.join(&asset);
-        let sums_path = tmp_dir.join("SHA256SUMS");
+    println!("Downloading Pace {} ({asset})...", release.tag);
+    let dl_archive = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "120",
+            &format!("{base_url}/{asset}"),
+            "-o",
+        ])
+        .arg(&archive)
+        .status()
+        .map_err(|_| "curl not available".to_owned())?;
+    if !dl_archive.success() {
+        return Err("failed to download release archive".to_owned());
+    }
 
-        println!("Downloading Pace {} ({asset})...", release.tag);
-        let dl_archive = Command::new("curl")
-            .args(["-fsSL", &format!("{base_url}/{asset}"), "-o"])
-            .arg(&archive)
-            .status()
-            .map_err(|_| "curl not available".to_owned())?;
-        if !dl_archive.success() {
-            return Err("failed to download release archive".to_owned());
-        }
+    let dl_sums = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "30",
+            &format!("{base_url}/SHA256SUMS"),
+            "-o",
+        ])
+        .arg(&sums_path)
+        .status()
+        .map_err(|_| "curl not available".to_owned())?;
+    if !dl_sums.success() {
+        return Err("failed to download SHA256SUMS".to_owned());
+    }
 
-        let dl_sums = Command::new("curl")
-            .args(["-fsSL", &format!("{base_url}/SHA256SUMS"), "-o"])
-            .arg(&sums_path)
-            .status()
-            .map_err(|_| "curl not available".to_owned())?;
-        if !dl_sums.success() {
-            return Err("failed to download SHA256SUMS".to_owned());
-        }
+    let sums = fs::read_to_string(&sums_path)
+        .map_err(|e| format!("failed to read SHA256SUMS: {e}"))?;
+    let expected = expected_sha256(&sums, &asset)
+        .ok_or_else(|| format!("checksum entry for {asset} not found"))?;
+    let actual = compute_sha256(&archive)?;
+    if expected != actual {
+        return Err("SHA-256 checksum mismatch, aborting update".to_owned());
+    }
 
-        let sums = fs::read_to_string(&sums_path)
-            .map_err(|e| format!("failed to read SHA256SUMS: {e}"))?;
-        let expected = expected_sha256(&sums, &asset)
-            .ok_or_else(|| format!("checksum entry for {asset} not found"))?;
-        let actual = compute_sha256(&archive)?;
-        if expected != actual {
-            return Err("SHA-256 checksum mismatch, aborting update".to_owned());
-        }
+    let untar = Command::new("tar")
+        .args(["-xzf"])
+        .arg(&archive)
+        .arg("-C")
+        .arg(tmp_dir.path())
+        .status()
+        .map_err(|_| "tar not available".to_owned())?;
+    if !untar.success() {
+        return Err("failed to extract release archive".to_owned());
+    }
 
-        let untar = Command::new("tar")
-            .args(["-xzf"])
-            .arg(&archive)
-            .arg("-C")
-            .arg(&tmp_dir)
-            .status()
-            .map_err(|_| "tar not available".to_owned())?;
-        if !untar.success() {
-            return Err("failed to extract release archive".to_owned());
-        }
+    let new_bin = tmp_dir.path().join("pace");
+    let mut src_file = open_regular_nofollow(&new_bin)
+        .map_err(|_| "extracted archive did not contain regular 'pace' binary".to_owned())?;
 
-        let new_bin = tmp_dir.join("pace");
-        if !new_bin.exists() {
-            return Err("extracted archive did not contain 'pace' binary".to_owned());
-        }
+    let (mut stage_guard, mut stage_file) = TempFileGuard::create(exe_dir, ".pace-new")?;
+    std::io::copy(&mut src_file, &mut stage_file)
+        .map_err(|e| format!("failed to stage new binary: {e}"))?;
 
-        let staged = exe_dir.join(format!(".pace.new.{}", std::process::id()));
-        fs::copy(&new_bin, &staged).map_err(|e| format!("failed to stage new binary: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(stage_guard.path(), fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("failed to set permissions on staged binary: {e}"))?;
+    }
+    stage_file
+        .sync_all()
+        .map_err(|e| format!("failed to sync staged binary: {e}"))?;
+    drop(stage_file);
 
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&staged, fs::Permissions::from_mode(0o755));
-        }
+    fs::rename(stage_guard.path(), &exe_path)
+        .map_err(|e| format!("failed to replace {}: {e}", exe_path.display()))?;
+    stage_guard.disarm();
 
-        fs::rename(&staged, &exe_path).map_err(|e| {
-            let _ = fs::remove_file(&staged);
-            format!("failed to replace {}: {e}", exe_path.display())
-        })?;
-
-        let data_dir = env::var_os("XDG_DATA_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
-        if let Some(data) = data_dir {
-            install_data_asset(
-                &tmp_dir.join("pace.desktop"),
-                &data.join("applications/pace.desktop"),
-            );
-            install_data_asset(
-                &tmp_dir.join("pace.png"),
-                &data.join("icons/hicolor/256x256/apps/pace.png"),
-            );
-        }
-
-        println!(
-            "Updated Pace to {} ({}). Restart Pace to see what's new.",
-            release.tag,
-            exe_path.display()
+    let data_dir = env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    if let Some(data) = data_dir {
+        install_desktop_entry(
+            &tmp_dir.path().join("pace.desktop"),
+            &data.join("applications/pace.desktop"),
+            &exe_path,
         );
-        Ok(())
-    })();
+        install_data_asset(
+            &tmp_dir.path().join("pace.png"),
+            &data.join(format!("icons/hicolor/{ICON_SIZE_DIR}/apps/pace.png")),
+        );
+    }
 
-    let _ = fs::remove_dir_all(&tmp_dir);
-    result
+    println!(
+        "Updated Pace to {} ({}). Restart Pace to see what's new.",
+        release.tag,
+        exe_path.display()
+    );
+    Ok(())
 }
 
 #[cfg(test)]
@@ -350,20 +811,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn is_newer_version_should_compare_semver() {
+    fn is_newer_version_should_compare_semver_and_prereleases() {
         assert!(is_newer_version("v0.2.0", "0.1.0"));
         assert!(is_newer_version("0.1.1", "0.1.0"));
         assert!(is_newer_version("1.0.0", "0.9.9"));
         assert!(!is_newer_version("0.1.0", "0.1.0"));
         assert!(!is_newer_version("v0.0.9", "0.1.0"));
+
+        assert!(is_newer_version("0.2.0", "0.2.0-rc.1"));
+        assert!(!is_newer_version("0.2.0-rc.1", "0.2.0"));
+        assert!(is_newer_version("0.2.0-alpha.10", "0.2.0-alpha.2"));
+        assert!(is_newer_version("0.2.0-beta.1", "0.2.0-alpha.9"));
+        assert!(is_newer_version("0.2.0-rc.1", "0.1.0"));
+        assert!(!is_newer_version("0.2.0-rc.1", "0.2.0-rc.1"));
     }
 
     #[test]
-    fn parse_latest_release_should_extract_tag_and_url() {
+    fn parse_latest_release_should_handle_escapes_nesting_duplicates_and_origin() {
         let json = r#"{
+            "author": { "html_url": "https://evil.example/author", "tag_name": "v9.9.9" },
+            "assets": [{ "tag_name": "v8.8.8", "html_url": "https://evil.example/asset" }],
             "tag_name": "v0.2.0",
-            "html_url": "https://github.com/fahadshahbaz/pace/releases/tag/v0.2.0",
-            "draft": false
+            "html_url": "https:\/\/github.com\/fahadshahbaz\/pace\/releases\/tag\/v0.2.0",
+            "body": "Notes with \"quotes\" and \\slash\\ and \u0021"
         }"#;
         let info = parse_latest_release(json).expect("valid release JSON");
         assert_eq!(info.tag, "v0.2.0");
@@ -372,15 +842,42 @@ mod tests {
             info.html_url,
             "https://github.com/fahadshahbaz/pace/releases/tag/v0.2.0"
         );
+
+        let evil_origin = r#"{
+            "tag_name": "v0.2.0",
+            "html_url": "https://evil.example/fahadshahbaz/pace/releases/tag/v0.2.0"
+        }"#;
+        let info_evil = parse_latest_release(evil_origin).expect("valid release with untrusted url");
+        assert_eq!(
+            info_evil.html_url,
+            "https://github.com/fahadshahbaz/pace/releases/tag/v0.2.0"
+        );
+
+        let dup_key = r#"{
+            "tag_name": "v0.2.0",
+            "tag_name": "v9.9.9"
+        }"#;
+        assert!(parse_latest_release(dup_key).is_none());
     }
 
     #[test]
-    fn expected_sha256_should_find_matching_asset() {
-        let sums = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  pace-linux-x86_64.tar.gz\n";
+    fn expected_sha256_should_skip_blank_comments_and_invalid_hashes() {
+        let sums = "\n# checksums\nmalformed-line\nzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz  pace-linux-x86_64.tar.gz\nshort  pace-linux-x86_64.tar.gz\nAABBCCDDEEFF00112233445566778899AABBCCDDEEFF00112233445566778899  *pace-linux-x86_64.tar.gz\n";
         assert_eq!(
             expected_sha256(sums, "pace-linux-x86_64.tar.gz").as_deref(),
-            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            Some("aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899")
         );
         assert!(expected_sha256(sums, "other.tar.gz").is_none());
+    }
+
+    #[test]
+    fn render_desktop_entry_should_use_resolved_exec_path() {
+        let template = "[Desktop Entry]\nName=Pace\nExec=pace\nIcon=pace\n";
+        let rendered = render_desktop_entry(template, Path::new("/home/user/.local/bin/pace"));
+        assert!(rendered.contains("Exec=/home/user/.local/bin/pace\n"));
+        assert!(!rendered.contains("Exec=pace\n"));
+
+        let spaced = render_desktop_entry(template, Path::new("/opt/my apps/pace"));
+        assert!(spaced.contains("Exec=\"/opt/my apps/pace\"\n"));
     }
 }

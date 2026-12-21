@@ -5,7 +5,7 @@ REPO="fahadshahbaz/pace"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 APP_DIR="$DATA_DIR/applications"
-ICON_DIR="$DATA_DIR/icons/hicolor/256x256/apps"
+ICON_DIR="$DATA_DIR/icons/hicolor/1024x1024/apps"
 
 need_cmd() {
     command -v "$1" >/dev/null 2>&1 || {
@@ -39,7 +39,7 @@ if [ -n "${PACE_VERSION:-}" ]; then
         *) VERSION="v$VERSION" ;;
     esac
 else
-    VERSION="$(curl -fsSL -H "Accept: application/vnd.github+json" \
+    VERSION="$(curl -fsSL --connect-timeout 5 --max-time 15 -H "Accept: application/vnd.github+json" \
         "https://api.github.com/repos/$REPO/releases/latest" \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
         | head -n 1)"
@@ -55,10 +55,20 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "Downloading Pace $VERSION ($ASSET)..."
-curl -fsSL "$BASE_URL/$ASSET" -o "$TMP_DIR/$ASSET"
-curl -fsSL "$BASE_URL/SHA256SUMS" -o "$TMP_DIR/SHA256SUMS"
+curl -fsSL --connect-timeout 10 --max-time 120 "$BASE_URL/$ASSET" -o "$TMP_DIR/$ASSET"
+curl -fsSL --connect-timeout 10 --max-time 30 "$BASE_URL/SHA256SUMS" -o "$TMP_DIR/SHA256SUMS"
 
-EXPECTED="$(grep "  ${ASSET}\$" "$TMP_DIR/SHA256SUMS" | awk '{print $1}' | head -n 1)"
+EXPECTED="$(awk -v asset="$ASSET" '
+    /^[[:space:]]*(#|$)/ { next }
+    {
+        name = $2
+        sub(/^\*/, "", name)
+        if (name == asset && length($1) == 64 && $1 ~ /^[0-9a-fA-F]+$/) {
+            print tolower($1)
+            exit
+        }
+    }
+' "$TMP_DIR/SHA256SUMS")"
 if [ -z "$EXPECTED" ]; then
     echo "error: checksum entry for $ASSET not found in SHA256SUMS" >&2
     exit 1
@@ -84,7 +94,26 @@ mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR"
 install -m 755 "$TMP_DIR/pace" "$BIN_DIR/.pace.tmp.$$"
 mv -f "$BIN_DIR/.pace.tmp.$$" "$BIN_DIR/pace"
 if [ -f "$TMP_DIR/pace.desktop" ]; then
-    install -m 644 "$TMP_DIR/pace.desktop" "$APP_DIR/pace.desktop"
+    awk -v exe="$BIN_DIR/pace" '
+        function format_exec(p,    out, i, c) {
+            if (p ~ /[ \t"'\''\\><~|&;$*?#()`]/) {
+                out = ""
+                for (i = 1; i <= length(p); i++) {
+                    c = substr(p, i, 1)
+                    if (c == "\\" || c == "\"" || c == "$" || c == "`") out = out "\\" c
+                    else if (c == "%") out = out "%%"
+                    else out = out c
+                }
+                return "Exec=\"" out "\""
+            }
+            return "Exec=" p
+        }
+        BEGIN { exec_line = format_exec(exe) }
+        !done && /^Exec=/ { print exec_line; done = 1; next }
+        { print }
+        END { if (!done) print exec_line }
+    ' "$TMP_DIR/pace.desktop" > "$TMP_DIR/pace.desktop.resolved"
+    install -m 644 "$TMP_DIR/pace.desktop.resolved" "$APP_DIR/pace.desktop"
 fi
 if [ -f "$TMP_DIR/pace.png" ]; then
     install -m 644 "$TMP_DIR/pace.png" "$ICON_DIR/pace.png"
