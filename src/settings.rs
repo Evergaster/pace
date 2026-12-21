@@ -1841,19 +1841,13 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
     let header_band = col()
         .key("settings-tab-header-band")
         .w_full()
+        .px(4.0)
         .pt(if narrow { 16.0 } else { 48.0 })
-        .fill(sp.bg)
-        .sticky_top(0.0)
+        .pb(16.0)
         .instant_changes()
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
-        .child(header)
-        .child(
-            el().key("settings-tab-header-fade")
-                .pin(Some(0.0), None, Some(0.0), Some(-24.0))
-                .h(24.0)
-                .gradient(sp.bg, sp.bg.alpha(0.0)),
-        );
+        .child(header);
 
     let mut groups: Vec<El> = Vec::new();
     let mut visible_dropdowns: Vec<&'static str> = Vec::new();
@@ -2464,8 +2458,9 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
     let mut body = col()
         .key("settings-content-body")
         .w_full()
+        .px(4.0)
         .gap(32.0)
-        .pt(28.0)
+        .pt(12.0)
         .pb(80.0)
         .instant_changes()
         .child_exit(Transition::none())
@@ -2485,17 +2480,15 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         body = body.child(g);
     }
 
-    let content_col = col()
-        .key("settings-content")
+    let content_scroll = col()
+        .key("settings-scroll")
         .w_full()
         .grow(1.0)
         .shrink()
-        .min_w(0.0)
-        .max_w(728.0)
-        .px(4.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
-        .child(header_band)
         .child(body);
 
     let scroller = if narrow {
@@ -2523,16 +2516,15 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             .h_full()
             .child(nav_bar)
             .child(col().w_full().px(16.0).pt(12.0).pb(4.0).child(search_row))
+            .child(col().w_full().px(16.0).child(header_band))
             .child(
                 col()
-                    .key("settings-scroll")
                     .w_full()
                     .grow(1.0)
                     .shrink()
                     .min_h(0.0)
                     .px(16.0)
-                    .scroll(ScrollSpec::default())
-                    .child(content_col),
+                    .child(content_scroll),
             )
     } else {
         let t = ((win_w - 800.0) / (1008.0 - 800.0)).clamp(0.0, 1.0);
@@ -2546,7 +2538,6 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             .pb(48.0)
             .pr(12.0)
             .gap(16.0)
-            .sticky_top(0.0)
             .child(el().w_full().pb(12.0).child(back_btn))
             .child(search_row)
             .child(
@@ -2602,21 +2593,30 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     )),
             );
 
-        col()
-            .key("settings-scroll")
+        let content_col = col()
+            .key("settings-content")
             .w_full()
             .h_full()
-            .scroll(ScrollSpec::default())
-            .child(
-                row().w_full().px(24.0).justify_center().child(
-                    row()
-                        .w_full()
-                        .max_w(1056.0 - 48.0)
-                        .items_start()
-                        .child(rail)
-                        .child(content_col.ml(content_gap)),
-                ),
-            )
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .min_h(0.0)
+            .max_w(728.0)
+            .ml(content_gap)
+            .child_exit(Transition::none())
+            .child_exit_motion(Anim::INSTANT)
+            .child(header_band)
+            .child(content_scroll);
+
+        row().w_full().h_full().px(24.0).justify_center().child(
+            row()
+                .w_full()
+                .h_full()
+                .max_w(1056.0 - 48.0)
+                .items_start()
+                .child(rail)
+                .child(content_col),
+        )
     };
 
     let mut page = el()
