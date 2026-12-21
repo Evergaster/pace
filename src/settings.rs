@@ -1,9 +1,9 @@
 use rune::text_input;
 use rune::tok::{Family, TextStyle};
 use rune::{
-    Align, Anim, Color, Curve, Cursor, Drag, Easing, El, Icon, Key, KeyEvent, Phase, ScrollSpec,
-    Shadow, Side, Span, Spring, SpringPair, Transition, Tx, Vec2, col, el, icon, rich, row, rule,
-    text,
+    Align, Anim, Color, Curve, Cursor, Drag, Easing, El, HasPopup, Icon, Key, KeyEvent, Phase,
+    ScrollSpec, Shadow, Side, Span, Spring, SpringPair, Transition, Tx, Vec2, col, el, icon, rich,
+    row, rule, text,
 };
 
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, PRESET_UI_SCALES, TestWidth, TextAlign};
@@ -171,6 +171,7 @@ fn theme_dots(t: &Theme, size: f32) -> El {
 
 fn round_toggle(
     key: &'static str,
+    a11y_label: &'static str,
     on: bool,
     sp: &SettingsPal,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
@@ -183,6 +184,9 @@ fn round_toggle(
         .w(38.0)
         .h(21.0)
         .radius(10.5)
+        .role("switch")
+        .label_static(a11y_label)
+        .checked(on)
         .fill(track_bg)
         .box_shadow(ring_in(if on {
             sp.accent
@@ -224,6 +228,21 @@ fn dropdown_trigger(
             icon(&icons::CHEVRON_DOWN, 13.0).color(if open { sp.ink } else { sp.muted }),
         );
 
+    let dd_name = match dd_id {
+        "theme" => "Theme",
+        "font" => "Font family",
+        "font_size" => "Font size",
+        "ui_scale" => "UI scale",
+        "text_align" => "Text alignment",
+        "test_width" => "Test width",
+        "mode" => "Default mode",
+        "limit" => "Length",
+        "language" => "Language",
+        "min_acc" => "Minimum accuracy",
+        "sound" => "Sound pack",
+        _ => dd_id,
+    };
+
     tactile(
         row()
             .key(key)
@@ -231,6 +250,10 @@ fn dropdown_trigger(
             .px(10.0)
             .radius(6.0)
             .items_center()
+            .role("button")
+            .has_popup(HasPopup::Listbox)
+            .label_static(dd_name)
+            .a11y_value(label.to_owned())
             .fill(if open { sp.layer3 } else { sp.layer2 })
             .box_shadow(ring_in(if open {
                 sp.border_strong
@@ -359,6 +382,9 @@ fn caret_card(
         .key(format!("set-caret-card-{}", style.as_str()))
         .w(CARD_W)
         .radius(8.0)
+        .role("radio")
+        .label(format!("Caret style: {label}"))
+        .checked(selected)
         .fill(sp.bg)
         .cursor(Cursor::Pointer)
         .hover_group()
@@ -481,6 +507,11 @@ fn stepped_slider(
         .key(key)
         .w_full()
         .h(28.0)
+        .role("slider")
+        .label(title.to_owned())
+        .range_value(clamped as f64, 0.0, max_idx as f64)
+        .range_step(1.0)
+        .a11y_value(summary_label.to_owned())
         .cursor(Cursor::Pointer)
         .on_drag(move |s: &mut AppState, g: &mut Drag, tx: &mut Tx| {
             if !matches!(g.phase, Phase::Down | Phase::Move) {
@@ -1192,6 +1223,8 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 .size(18.0, 18.0)
                 .radius(4.0)
                 .center()
+                .role("button")
+                .label_static("Clear search")
                 .hover(sp.layer3)
                 .cursor(Cursor::Pointer)
                 .child(text("×").font(mono(&sp, 12.0, 500.0).lh(12.0)).color(sp.muted))
@@ -1361,9 +1394,15 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "row-smooth-caret",
             "Smooth caret",
             "Glide horizontally between characters while typing",
-            round_toggle("tgl-smooth-caret", s.config.smooth_caret, &sp, |s, _tx| {
-                s.set_smooth_caret(!s.config.smooth_caret);
-            }),
+            round_toggle(
+                "tgl-smooth-caret",
+                "Smooth caret",
+                s.config.smooth_caret,
+                &sp,
+                |s, _tx| {
+                    s.set_smooth_caret(!s.config.smooth_caret);
+                },
+            ),
             &sp,
         )
     };
@@ -1372,9 +1411,15 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "row-keytips",
             "Shortcut hints",
             "Show esc and tab key hints above the homepage footer",
-            round_toggle("tgl-keytips", s.config.show_keytips, &sp, |s, _tx| {
-                s.set_show_keytips(!s.config.show_keytips);
-            }),
+            round_toggle(
+                "tgl-keytips",
+                "Shortcut hints",
+                s.config.show_keytips,
+                &sp,
+                |s, _tx| {
+                    s.set_show_keytips(!s.config.show_keytips);
+                },
+            ),
             &sp,
         )
     };
@@ -1427,9 +1472,15 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "row-punctuation",
             "Punctuation",
             "Add capitalization, commas, periods, and quotes",
-            round_toggle("tgl-punctuation", s.config.punctuation, &sp, |s, tx| {
-                s.toggle_punctuation(tx);
-            }),
+            round_toggle(
+                "tgl-punctuation",
+                "Punctuation",
+                s.config.punctuation,
+                &sp,
+                |s, tx| {
+                    s.toggle_punctuation(tx);
+                },
+            ),
             &sp,
         )
     };
@@ -1438,9 +1489,15 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
             "row-numbers",
             "Numbers",
             "Mix numeric tokens into the typing stream",
-            round_toggle("tgl-numbers", s.config.numbers, &sp, |s, tx| {
-                s.toggle_numbers(tx);
-            }),
+            round_toggle(
+                "tgl-numbers",
+                "Numbers",
+                s.config.numbers,
+                &sp,
+                |s, tx| {
+                    s.toggle_numbers(tx);
+                },
+            ),
             &sp,
         )
     };
@@ -2065,18 +2122,30 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             "row-auto-updates",
                             "Check automatically",
                             "Look for new releases in the background at startup",
-                            round_toggle("tg-auto-updates", s.config.check_updates, &sp, |s, _| {
-                                s.set_check_updates(!s.config.check_updates);
-                            }),
+                            round_toggle(
+                                "tg-auto-updates",
+                                "Check for updates automatically",
+                                s.config.check_updates,
+                                &sp,
+                                |s, _| {
+                                    s.set_check_updates(!s.config.check_updates);
+                                },
+                            ),
                             &sp,
                         ),
                         setting_row(
                             "row-show-changelog",
                             "Show changelog after updates",
                             "Display What's new once on launch after upgrading",
-                            round_toggle("tg-show-changelog", s.config.show_changelog, &sp, |s, _| {
-                                s.set_show_changelog(!s.config.show_changelog);
-                            }),
+                            round_toggle(
+                                "tg-show-changelog",
+                                "Show changelog after updates",
+                                s.config.show_changelog,
+                                &sp,
+                                |s, _| {
+                                    s.set_show_changelog(!s.config.show_changelog);
+                                },
+                            ),
                             &sp,
                         ),
                         setting_row(

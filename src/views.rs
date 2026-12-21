@@ -452,6 +452,8 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                             .size(26.0, 26.0)
                             .radius(13.0)
                             .center()
+                            .role("button")
+                            .label_static("Close what's new")
                             .cursor(Cursor::Pointer)
                             .fill(Color::TRANSPARENT)
                             .hover_fill(theme.card_hover_bg)
@@ -479,6 +481,9 @@ fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                         .key("changelog-toggle-row")
                         .gap(8.0)
                         .items_center()
+                        .role("switch")
+                        .label_static("Show changelog after updates")
+                        .checked(show_after)
                         .cursor(Cursor::Pointer)
                         .child(
                             el().w(34.0)
@@ -590,6 +595,8 @@ fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, theme: &Theme)
                             .size(22.0, 22.0)
                             .radius(11.0)
                             .center()
+                            .role("button")
+                            .label_static("Dismiss update notification")
                             .cursor(Cursor::Pointer)
                             .fill(Color::TRANSPARENT)
                             .hover_fill(theme.card_hover_bg)
@@ -2288,6 +2295,9 @@ fn result_icon_btn(
         .h(40.0)
         .radius(6.0)
         .center()
+        .role("button")
+        .label_static(hint)
+        .aria_disabled(disabled)
         .cursor(if disabled { Cursor::Default } else { Cursor::Pointer });
     if disabled {
         btn = btn
