@@ -1,8 +1,13 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::thread;
 
+use rune::Waker;
 use rune::tok::{Family, TextStyle};
+
+pub type FontListSlot = Arc<Mutex<Option<Vec<String>>>>;
 
 pub const DEFAULT_FONT_STACK: &str =
     "\"JetBrainsMono Nerd Font\", \"JetBrains Mono\", ui-monospace, monospace";
@@ -100,6 +105,18 @@ pub fn list_system_mono_fonts() -> Vec<String> {
         .iter()
         .map(|s| (*s).to_owned())
         .collect()
+}
+
+pub fn spawn_list_system_mono_fonts(slot: FontListSlot, waker: Option<Waker>) {
+    thread::spawn(move || {
+        let fonts = list_system_mono_fonts();
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(fonts);
+        }
+        if let Some(w) = waker {
+            w();
+        }
+    });
 }
 
 fn escape_fc_value(name: &str) -> String {

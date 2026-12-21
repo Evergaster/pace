@@ -38,38 +38,38 @@ struct Sample {
     rate: f32,
 }
 
-struct SoundPacks {
-    nk_creams: Vec<Arc<Sample>>,
-    akko_lavenders: Vec<Arc<Sample>>,
+struct LazyPackCache {
+    nk_creams: OnceLock<Vec<Arc<Sample>>>,
+    akko_lavenders: OnceLock<Vec<Arc<Sample>>>,
 }
 
-impl SoundPacks {
-    fn load() -> Self {
-        let nk_creams = NK_CREAMS
-            .iter()
-            .filter_map(|b| parse_wav(b).map(Arc::new))
-            .collect();
-        let akko_lavenders = AKKO_LAVENDERS
-            .iter()
-            .filter_map(|b| parse_wav(b).map(Arc::new))
-            .collect();
+fn decode_pack(raw: &[&[u8]]) -> Vec<Arc<Sample>> {
+    raw.iter()
+        .filter_map(|b| parse_wav(b).map(Arc::new))
+        .collect()
+}
+
+impl LazyPackCache {
+    const fn new() -> Self {
         Self {
-            nk_creams,
-            akko_lavenders,
+            nk_creams: OnceLock::new(),
+            akko_lavenders: OnceLock::new(),
         }
     }
 
     fn get(&self, name: &str) -> &[Arc<Sample>] {
         match name {
-            "akko_lavenders" => &self.akko_lavenders,
-            _ => &self.nk_creams,
+            "akko_lavenders" => self
+                .akko_lavenders
+                .get_or_init(|| decode_pack(&AKKO_LAVENDERS)),
+            _ => self.nk_creams.get_or_init(|| decode_pack(&NK_CREAMS)),
         }
     }
 }
 
-fn packs() -> &'static SoundPacks {
-    static PACKS: OnceLock<SoundPacks> = OnceLock::new();
-    PACKS.get_or_init(SoundPacks::load)
+fn packs() -> &'static LazyPackCache {
+    static PACKS: LazyPackCache = LazyPackCache::new();
+    &PACKS
 }
 
 fn read_u16_le(bytes: &[u8], off: usize) -> Option<u16> {
@@ -471,7 +471,6 @@ impl SoundManager {
         self.stream = None;
         self.mixer = None;
         self.last_reopen_at = Some(now);
-        let _ = packs();
         match open_output_stream(
             Arc::clone(&self.stream_failed),
             Arc::clone(&self.last_error),
@@ -507,11 +506,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lazy_pack_cache_should_decode_only_requested_pack() {
+        let cache = LazyPackCache::new();
+        assert!(cache.nk_creams.get().is_none());
+        assert!(cache.akko_lavenders.get().is_none());
+
+        let nk = cache.get("nk_creams");
+        assert_eq!(nk.len(), NK_CREAMS.len());
+        assert!(cache.nk_creams.get().is_some());
+        assert!(cache.akko_lavenders.get().is_none());
+
+        let akko = cache.get("akko_lavenders");
+        assert_eq!(akko.len(), AKKO_LAVENDERS.len());
+        assert!(cache.akko_lavenders.get().is_some());
+    }
+
+    #[test]
     fn embedded_wavs_should_parse_cleanly() {
         let p = packs();
-        assert_eq!(p.nk_creams.len(), NK_CREAMS.len());
-        assert_eq!(p.akko_lavenders.len(), AKKO_LAVENDERS.len());
-        for s in p.nk_creams.iter().chain(p.akko_lavenders.iter()) {
+        let nk = p.get("nk_creams");
+        let akko = p.get("akko_lavenders");
+        assert_eq!(nk.len(), NK_CREAMS.len());
+        assert_eq!(akko.len(), AKKO_LAVENDERS.len());
+        for s in nk.iter().chain(akko.iter()) {
             assert!(s.frames > 0);
             assert_eq!(s.pcm.len(), s.frames * 2);
             assert!(s.rate >= 8_000.0);

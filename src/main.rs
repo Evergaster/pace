@@ -135,12 +135,30 @@ pub struct AppState {
     pub update_install_state: updater::UpdateInstallState,
     pub update_install_slot: updater::UpdateInstallSlot,
     pub update_slot: updater::UpdateSlot,
+    pub fonts_slot: fonts::FontListSlot,
     pub waker: Option<rune::Waker>,
+}
+
+static INITIAL_CONFIG: std::sync::Mutex<Option<Config>> = std::sync::Mutex::new(None);
+
+fn take_initial_config() -> Config {
+    INITIAL_CONFIG
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+        .unwrap_or_else(Config::load_default)
+}
+
+fn init_app_state() -> AppState {
+    AppState::from_config(take_initial_config())
 }
 
 impl AppState {
     pub fn new() -> Self {
-        let mut config = Config::load_default();
+        Self::from_config(Config::load_default())
+    }
+
+    pub fn from_config(mut config: Config) -> Self {
         let headless = is_headless_invocation();
         let mut changelog_open = false;
         if !headless {
@@ -176,7 +194,7 @@ impl AppState {
         };
         engine.reset(config.mode, start_limit);
         let window_w = (config.window_width as f32).max(640.0);
-        let system_fonts = fonts::list_system_mono_fonts();
+        let system_fonts = Vec::new();
         let active_family = fonts::family_for(&config.font_family);
         let char_width_ratio = fonts::measure_char_width_ratio(&config.font_family);
 
@@ -230,6 +248,7 @@ impl AppState {
             update_install_state: updater::UpdateInstallState::Idle,
             update_install_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             update_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            fonts_slot: std::sync::Arc::new(std::sync::Mutex::new(None)),
             waker: None,
         };
         state.refresh_layout();
@@ -1037,7 +1056,8 @@ fn is_headless_invocation() -> bool {
 }
 
 fn setup(s: &mut AppState, waker: rune::Waker) {
-    s.waker = Some(waker);
+    s.waker = Some(waker.clone());
+    fonts::spawn_list_system_mono_fonts(std::sync::Arc::clone(&s.fonts_slot), Some(waker));
     if s.config.check_updates && !is_headless_invocation() {
         s.check_updates_now();
     }
@@ -1063,6 +1083,17 @@ fn apply_update_status(s: &mut AppState, status: updater::UpdateStatus, now: f64
 
 fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
+
+    if let Some(loaded_fonts) = s
+        .fonts_slot
+        .try_lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+    {
+        s.system_fonts = loaded_fonts;
+        s.commands = build_commands(&s.system_fonts);
+        changed = true;
+    }
 
     let new_update = s
         .update_slot
@@ -1551,11 +1582,15 @@ fn main() {
     let cfg = Config::load_default();
     let w = (cfg.window_width as f32).clamp(640.0, 2560.0);
     let h = (cfg.window_height as f32).clamp(480.0, 1440.0);
+    let maximized = cfg.window_maximized;
+    if let Ok(mut slot) = INITIAL_CONFIG.lock() {
+        *slot = Some(cfg);
+    }
     let spec = AppSpec::<AppState> {
         title: "pace".into(),
         size: (w, h),
         min_size: Some((640.0, 480.0)),
-        init: AppState::new,
+        init: init_app_state,
         view,
         scenes: &[
             ("typing", |_| {}),
@@ -1583,7 +1618,7 @@ fn main() {
         .transparent(true)
         .titlebar(titlebar)
         .color_scheme(rune::ColorScheme::Dark)
-        .maximized(cfg.window_maximized)
+        .maximized(maximized)
         .on_window_geometry(on_window_geometry)
         .run();
 }
