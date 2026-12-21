@@ -72,13 +72,22 @@ fn srgb_lum(c: Color) -> f32 {
     0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 }
 
-fn settings_pal(theme: &Theme, font: Family) -> SettingsPal {
+fn settings_pal(theme: &Theme, font: Family, transparent_bg: bool) -> SettingsPal {
     let dark = srgb_lum(theme.bg) < 0.25;
     let dir = if dark { 1.0 } else { -1.0 };
     let ink_ref = if dark { Color::WHITE } else { Color::BLACK };
+    let layer1_base = shift_srgb(theme.bg, dir * 0.036);
     SettingsPal {
-        bg: theme.bg,
-        layer1: shift_srgb(theme.bg, dir * 0.036),
+        bg: if transparent_bg {
+            Color::TRANSPARENT
+        } else {
+            theme.bg
+        },
+        layer1: if transparent_bg {
+            layer1_base.alpha(0.62)
+        } else {
+            layer1_base
+        },
         layer2: shift_srgb(theme.bg, dir * 0.068),
         layer3: shift_srgb(theme.bg, dir * 0.105),
         hover: shift_srgb(theme.bg, dir * 0.056),
@@ -1145,7 +1154,7 @@ fn category_label(id: &str) -> &'static str {
 }
 
 pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme) -> El {
-    let sp = settings_pal(theme, s.active_family);
+    let sp = settings_pal(theme, s.active_family, s.config.transparent_bg);
     let raw_query = s.settings_query.text.trim().to_lowercase();
     let is_searching = !raw_query.is_empty();
     let active_cat = if is_searching {
@@ -1440,6 +1449,135 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     s.set_show_keytips(!s.config.show_keytips);
                 },
             ),
+            &sp,
+        )
+    };
+    let transparent_row = || {
+        setting_row(
+            "row-transparent-bg",
+            "Transparent background",
+            "Show the desktop behind Pace. Your compositor controls the blur.",
+            round_toggle(
+                "tgl-transparent-bg",
+                "Transparent background",
+                s.config.transparent_bg,
+                &sp,
+                |s, _tx| {
+                    s.set_transparent_bg(!s.config.transparent_bg);
+                },
+            ),
+            &sp,
+        )
+    };
+    let opacity_row = || {
+        let enabled = s.config.transparent_bg;
+        let min = crate::config::MIN_BG_OPACITY;
+        let max = crate::config::MAX_BG_OPACITY;
+        let pct = s.config.bg_opacity.clamp(min, max);
+        let frac = (pct - min) as f32 / (max - min) as f32;
+        let accent = shift_srgb(sp.accent, 0.02);
+        let thumb_top = shift_srgb(sp.accent, 0.09);
+
+        let track = el()
+            .key("opacity-track")
+            .pin(Some(8.0), Some(13.0), Some(8.0), None)
+            .h(2.0)
+            .radius(1.0)
+            .fill(sp.layer3)
+            .child(
+                el().key("opacity-progress")
+                    .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                    .w_frac(frac)
+                    .radius(1.0)
+                    .fill(accent),
+            );
+
+        let thumb = row()
+            .key("opacity-thumb-lane")
+            .pin(Some(0.0), Some(6.0), Some(0.0), None)
+            .h(16.0)
+            .child(el().grow(frac))
+            .child(
+                el().key("opacity-thumb")
+                    .size(16.0, 16.0)
+                    .radius(8.0)
+                    .center()
+                    .gradient(thumb_top, sp.accent)
+                    .box_shadow(ring_in(sp.border_strong))
+                    .child(
+                        el().size(7.0, 7.0)
+                            .radius(3.5)
+                            .fill(sp.ink.alpha(0.92))
+                            .box_shadow(ring_in(Color::BLACK.alpha(0.25))),
+                    ),
+            )
+            .child(el().grow(1.0 - frac));
+
+        let mut slider = el()
+            .key("slider-bg-opacity")
+            .w(180.0)
+            .h(28.0)
+            .role("slider")
+            .label_static("Background opacity")
+            .aria_disabled(!enabled)
+            .range_value(pct as f64, min as f64, max as f64)
+            .range_step(1.0)
+            .a11y_value(format!("{pct}%"))
+            .child(
+                row()
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .child(track)
+                    .child(thumb),
+            );
+        if enabled {
+            slider = slider.cursor(Cursor::Pointer).on_drag(
+                move |s: &mut AppState, g: &mut Drag, tx: &mut Tx| {
+                    let x = ((g.x - 8.0) / (g.w - 16.0).max(1.0)).clamp(0.0, 1.0);
+                    let val = min + (x * (max - min) as f32).round() as u32;
+                    match g.phase {
+                        Phase::Down | Phase::Move => {
+                            tx.instant();
+                            s.set_bg_opacity(val, false);
+                        }
+                        Phase::Up => {
+                            tx.instant();
+                            s.set_bg_opacity(val, true);
+                        }
+                    }
+                },
+            );
+        } else {
+            slider = slider.cursor(Cursor::Default);
+        }
+
+        let badge = el()
+            .key("opacity-badge")
+            .w(56.0)
+            .h(28.0)
+            .radius(6.0)
+            .center()
+            .fill(sp.layer2)
+            .box_shadow(ring_in(sp.border_base))
+            .child(
+                text(format!("{pct}%"))
+                    .font(mono(&sp, 11.5, 500.0))
+                    .color(sp.ink)
+                    .nowrap(),
+            );
+
+        let controls = row()
+            .gap(10.0)
+            .items_center()
+            .opacity(if enabled { 1.0 } else { 0.42 })
+            .child(slider)
+            .child(badge);
+
+        setting_row_wrap(
+            "row-bg-opacity",
+            "Background opacity",
+            "Lower values show more of the desktop behind Pace",
+            controls,
+            narrow,
             &sp,
         )
     };
@@ -1788,6 +1926,23 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
         ) {
             appearance_rows.push(keytips_row());
         }
+        if matches_query(
+            &raw_query,
+            &[
+                "transparent",
+                "transparency",
+                "opacity",
+                "blur",
+                "glass",
+                "translucent",
+                "background",
+                "desktop",
+                "compositor",
+            ],
+        ) {
+            appearance_rows.push(transparent_row());
+            appearance_rows.push(opacity_row());
+        }
         if !appearance_rows.is_empty() {
             groups.push(section_group(
                 "grp-appearance",
@@ -1931,6 +2086,8 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                         width_row(),
                         smooth_row(),
                         keytips_row(),
+                        transparent_row(),
+                        opacity_row(),
                     ],
                 ));
                 visible_dropdowns.extend([

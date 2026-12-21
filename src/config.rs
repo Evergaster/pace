@@ -13,6 +13,9 @@ pub const PRESET_UI_SCALES: [u32; 5] = [0, 100, 110, 125, 150];
 pub const DEFAULT_FONT_SIZE: u32 = 30;
 pub const MIN_FONT_SIZE: u32 = 26;
 pub const MAX_FONT_SIZE: u32 = 52;
+pub const DEFAULT_BG_OPACITY: u32 = 85;
+pub const MIN_BG_OPACITY: u32 = 20;
+pub const MAX_BG_OPACITY: u32 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaretStyle {
@@ -117,6 +120,8 @@ pub struct Config {
     pub font_family: String,
     pub ui_scale: u32,
     pub show_keytips: bool,
+    pub transparent_bg: bool,
+    pub bg_opacity: u32,
     pub text_align: TextAlign,
     pub test_width: TestWidth,
     pub window_width: i32,
@@ -156,6 +161,8 @@ impl Config {
             font_family: String::new(),
             ui_scale: 0,
             show_keytips: true,
+            transparent_bg: false,
+            bg_opacity: DEFAULT_BG_OPACITY,
             text_align: TextAlign::Left,
             test_width: TestWidth::Normal,
             window_width: 1000,
@@ -288,6 +295,18 @@ impl Config {
                         self.show_keytips = b;
                     }
                 }
+                ("Appearance", "transparent_bg") => {
+                    if let Some(b) = parse_bool(val) {
+                        self.transparent_bg = b;
+                    }
+                }
+                ("Appearance", "bg_opacity") => {
+                    if let Ok(op) = val.parse::<u32>()
+                        && (MIN_BG_OPACITY..=MAX_BG_OPACITY).contains(&op)
+                    {
+                        self.bg_opacity = op;
+                    }
+                }
                 ("Appearance", "text_align") => self.text_align = TextAlign::from_str(val),
                 ("Appearance", "test_width") => self.test_width = TestWidth::from_str(val),
                 ("Window", "width") => {
@@ -350,7 +369,7 @@ impl Config {
             )
         })?;
         let ini = format!(
-            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
+            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
             self.theme_id,
             self.mode.as_str(),
             self.word_limit,
@@ -365,6 +384,8 @@ impl Config {
             self.font_family,
             self.ui_scale,
             self.show_keytips,
+            self.transparent_bg,
+            self.bg_opacity,
             self.text_align.as_str(),
             self.test_width.as_str(),
             self.window_width,
@@ -420,7 +441,7 @@ mod tests {
     fn parse_ini_should_match_pace_format() {
         let mut cfg = Config::with_defaults(PathBuf::from("/tmp/unused-pace-test.ini"));
         cfg.parse_ini(
-            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\nmin_accuracy=98\n[Caret]\nsmooth=false\nstyle=block\n[Appearance]\nfont_family=Maple Mono\nshow_keytips=false\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n[Updates]\nshow_changelog=false\ncheck_updates=false\nlast_seen_version=v0.1.0\n",
+            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\nmin_accuracy=98\n[Caret]\nsmooth=false\nstyle=block\n[Appearance]\nfont_family=Maple Mono\nshow_keytips=false\ntransparent_bg=true\nbg_opacity=72\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n[Updates]\nshow_changelog=false\ncheck_updates=false\nlast_seen_version=v0.1.0\n",
         );
         assert_eq!(cfg.theme_id, "tokyo-night");
         assert_eq!(cfg.mode, TestMode::Time);
@@ -431,6 +452,8 @@ mod tests {
         assert_eq!(cfg.caret_style, CaretStyle::Block);
         assert_eq!(cfg.font_family, "Maple Mono");
         assert!(!cfg.show_keytips);
+        assert!(cfg.transparent_bg);
+        assert_eq!(cfg.bg_opacity, 72);
         assert_eq!(cfg.sound_click, "akko_lavenders");
         assert!((cfg.sound_volume - 0.75).abs() < 1e-6);
         assert!(!cfg.show_changelog);

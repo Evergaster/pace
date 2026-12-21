@@ -893,6 +893,19 @@ impl AppState {
         self.save_config();
     }
 
+    pub fn set_transparent_bg(&mut self, enabled: bool) {
+        self.config.transparent_bg = enabled;
+        self.save_config();
+    }
+
+    pub fn set_bg_opacity(&mut self, pct: u32, save: bool) {
+        let clamped = pct.clamp(config::MIN_BG_OPACITY, config::MAX_BG_OPACITY);
+        self.config.bg_opacity = clamped;
+        if save {
+            self.save_config();
+        }
+    }
+
     pub fn set_font_family(&mut self, name: &str) {
         let clean = fonts::sanitize_font_name(name);
         if self.config.font_family == clean {
@@ -1444,6 +1457,7 @@ fn main() {
     rune::set_app_id("pace");
     rune::App::new(spec)
         .app_id("pace")
+        .transparent(true)
         .titlebar(titlebar)
         .color_scheme(rune::ColorScheme::Dark)
         .maximized(cfg.window_maximized)

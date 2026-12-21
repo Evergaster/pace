@@ -1,7 +1,8 @@
 use rune::tok::{Family, TextStyle};
 use rune::{
     Anim, ChromeInsets, Color, Cursor, Curve, El, Icon, LoopSpec, MotionBlur, MotionIntent,
-    ScrollSpec, Shadow, Span, Transition, Tx, col, el, icon, rich, row, spacer, text,
+    ScrollSpec, Shadow, Span, SystemMaterial, Transition, Tx, col, el, icon, rich, row, spacer,
+    text,
 };
 
 use std::borrow::Cow;
@@ -296,7 +297,6 @@ pub fn app_view(
                 .key("arena-shell")
                 .w_full()
                 .h_full()
-                .fill(t.bg)
                 .items_center()
                 .pt(TITLEBAR_HEIGHT)
                 .pb(24.0)
@@ -321,13 +321,24 @@ pub fn app_view(
         .child_exit_motion(Anim::INSTANT)
         .child(body);
 
+    let bg_alpha = if s.config.transparent_bg {
+        (s.config
+            .bg_opacity
+            .clamp(crate::config::MIN_BG_OPACITY, crate::config::MAX_BG_OPACITY) as f32)
+            / 100.0
+    } else {
+        1.0
+    };
     let mut root = col()
         .key("pace-root")
         .w_full()
         .h_full()
-        .fill(t.bg)
+        .fill(t.bg.alpha(bg_alpha))
         .child(page_host)
         .child(window_controls_bar(t, show_controls, maximized));
+    if s.config.transparent_bg && bg_alpha < 1.0 {
+        root = root.system_material(SystemMaterial::Backdrop);
+    }
 
     if s.changelog_open {
         root = root.child(changelog_modal(s, t));
@@ -985,7 +996,6 @@ fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let mut page = col()
         .key("typing-page")
         .w_full()
-        .fill(theme.bg)
         .items_center()
         .pt(82.0)
         .transition(Transition::none())
@@ -1601,7 +1611,6 @@ fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     col()
         .key("results-page")
         .w_full()
-        .fill(theme.bg)
         .items_center()
         .pt(12.0)
         .transition(Transition::none())
@@ -2363,7 +2372,6 @@ fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .key("stats-page")
         .w_full()
         .h_full()
-        .fill(theme.bg)
         .items_center()
         .pt(TITLEBAR_HEIGHT)
         .transition(Transition::none())
