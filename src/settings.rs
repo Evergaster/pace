@@ -194,6 +194,23 @@ fn round_toggle(
     )
 }
 
+fn dropdown_accessible_name(dd_id: &'static str) -> &'static str {
+    match dd_id {
+        "theme" => "Theme",
+        "font_family" => "Font family",
+        "font_size" => "Font size",
+        "ui_scale" => "UI scale",
+        "text_align" => "Text alignment",
+        "test_width" => "Test width",
+        "mode" => "Default mode",
+        "limit" => "Length",
+        "language" => "Language",
+        "min_acc" => "Minimum accuracy",
+        "sound" => "Sound pack",
+        _ => dd_id,
+    }
+}
+
 fn dropdown_trigger(
     key: &'static str,
     dd_id: &'static str,
@@ -215,20 +232,7 @@ fn dropdown_trigger(
         )
         .child(icon(&icons::CHEVRON_DOWN, 13.0).color(if open { sp.ink } else { sp.muted }));
 
-    let dd_name = match dd_id {
-        "theme" => "Theme",
-        "font" => "Font family",
-        "font_size" => "Font size",
-        "ui_scale" => "UI scale",
-        "text_align" => "Text alignment",
-        "test_width" => "Test width",
-        "mode" => "Default mode",
-        "limit" => "Length",
-        "language" => "Language",
-        "min_acc" => "Minimum accuracy",
-        "sound" => "Sound pack",
-        _ => dd_id,
-    };
+    let dd_name = dropdown_accessible_name(dd_id);
 
     row()
         .key(key)
@@ -2192,7 +2196,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                             .fill(sp.layer2)
                             .box_shadow(ring_in(sp.border_muted))
                             .child(
-                                text(concat!("v", env!("CARGO_PKG_VERSION")))
+                                text(format!("v{}", crate::updater::CURRENT_VERSION))
                                     .font(mono_tnum(&sp, 11.0, 500.0).lh(14.0))
                                     .color(sp.muted),
                             ),
@@ -2264,12 +2268,15 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                         ("Checking GitHub Releases...".to_owned(), "Checking", None)
                     }
                     crate::updater::UpdateStatus::UpToDate => (
-                        format!("You are up to date (v{})", env!("CARGO_PKG_VERSION")),
+                        format!("You are up to date (v{})", crate::updater::CURRENT_VERSION),
                         "Check again",
                         None,
                     ),
                     crate::updater::UpdateStatus::Available(info) => (
-                        format!("v{} is available (run `pace update`)", info.version),
+                        format!(
+                            "v{} is available to install in-app (or via `pace update`)",
+                            info.version
+                        ),
                         "Release notes",
                         Some(info.html_url.clone()),
                     ),
@@ -2631,4 +2638,14 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
     }
 
     page
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropdown_accessible_name_should_map_font_family() {
+        assert_eq!(dropdown_accessible_name("font_family"), "Font family");
+    }
 }

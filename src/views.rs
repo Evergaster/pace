@@ -709,7 +709,7 @@ fn update_check_toast(s: &AppState, theme: &Theme) -> El {
         UpdateStatus::UpToDate => (
             "pill-state-uptodate",
             None,
-            format!("Up to date · v{}", env!("CARGO_PKG_VERSION")),
+            format!("Up to date · v{}", crate::updater::CURRENT_VERSION),
             theme.text,
         ),
         UpdateStatus::Unavailable(_) => (
@@ -921,7 +921,7 @@ fn mode_group_pill(key: &'static str, theme: &Theme) -> El {
 }
 
 fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
-    let interactive = s.engine.state == EngineState::Idle || s.page == Page::Results;
+    let interactive = s.engine.state == EngineState::Idle;
     let words_active = s.engine.mode == TestMode::Words;
     let time_active = s.engine.mode == TestMode::Time;
     let punc_on = s.engine.punctuation_enabled;
@@ -2691,7 +2691,7 @@ fn app_footer(key: &'static str, win_w: f32, interactive: bool, font: Family, th
     let content_w = (win_w - 96.0).clamp(620.0, 1020.0);
     let footer_w = (win_w - 160.0).max(content_w);
     let theme_label = theme.name.to_lowercase();
-    let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let version_label = format!("v{}", crate::updater::CURRENT_VERSION);
 
     let mut palette_btn = footer_link(
         "footer-palette",

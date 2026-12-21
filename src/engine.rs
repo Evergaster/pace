@@ -33,10 +33,10 @@ fn parse_dict(raw: &'static str) -> Vec<&'static str> {
 
 fn load_dictionary(lang: &str) -> &'static [&'static str] {
     let words = match lang {
-        "english_200" => CACHE_200.get_or_init(|| parse_dict(DICT_200)),
+        "english_1k" => CACHE_1K.get_or_init(|| parse_dict(DICT_1K)),
         "english_5k" => CACHE_5K.get_or_init(|| parse_dict(DICT_5K)),
         "english_10k" => CACHE_10K.get_or_init(|| parse_dict(DICT_10K)),
-        _ => CACHE_1K.get_or_init(|| parse_dict(DICT_1K)),
+        _ => CACHE_200.get_or_init(|| parse_dict(DICT_200)),
     };
     if words.is_empty() {
         &FALLBACK_DICT
@@ -253,7 +253,7 @@ impl Engine {
             .iter()
             .copied()
             .find(|&l| l == initial_language)
-            .unwrap_or("english_1k");
+            .unwrap_or("english_200");
         let dictionary = load_dictionary(language);
         Self {
             mode: TestMode::Words,
@@ -1201,5 +1201,12 @@ mod tests {
         assert_eq!(engine.layout_version, v0 + 3);
         engine.handle_backspace(true);
         assert_eq!(engine.layout_version, v0 + 4);
+    }
+
+    #[test]
+    fn unknown_language_should_fall_back_to_english_200() {
+        let engine = Engine::new("klingon");
+        assert_eq!(engine.language, "english_200");
+        assert_eq!(load_dictionary("klingon"), load_dictionary("english_200"));
     }
 }

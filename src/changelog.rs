@@ -47,7 +47,7 @@ pub fn parse_entries(markdown: &str) -> Vec<ChangelogEntry> {
 }
 
 pub fn current_entry() -> ChangelogEntry {
-    let current = env!("CARGO_PKG_VERSION").trim_start_matches('v');
+    let current = crate::updater::CURRENT_VERSION.trim_start_matches('v');
     let entries = parse_entries(RAW_CHANGELOG);
     entries
         .iter()
@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn current_entry_should_match_package_version() {
         let entry = current_entry();
-        assert_eq!(entry.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(entry.version, crate::updater::CURRENT_VERSION);
         assert!(!entry.items.is_empty());
     }
 }
