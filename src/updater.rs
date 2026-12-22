@@ -375,6 +375,11 @@ pub fn check_latest_release() -> Result<ReleaseInfo, String> {
     let out = Command::new("curl")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--tlsv1.2",
             "--connect-timeout",
             "5",
             "--max-time",
@@ -752,6 +757,11 @@ fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, St
     let dl_archive = Command::new("curl")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--tlsv1.2",
             "--connect-timeout",
             "10",
             "--max-time",
@@ -769,6 +779,11 @@ fn install_latest_release(verbose: bool) -> Result<Option<(String, PathBuf)>, St
     let dl_sums = Command::new("curl")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--tlsv1.2",
             "--connect-timeout",
             "10",
             "--max-time",
