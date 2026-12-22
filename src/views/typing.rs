@@ -260,23 +260,19 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     };
 
     let hud_el = if is_idle {
-        let mut notices = row()
-            .key("modes-notice")
-            .gap(6.0)
-            .items_center()
-            .child(
-                mode_notice_badge(
-                    "language-badge",
-                    &icons::GLOBE,
-                    format_language_label(s.engine.language),
-                    font,
-                    theme,
-                )
-                .on_press(|s: &mut AppState, tx: &mut Tx| {
-                    let next = crate::engine::next_language(s.engine.language);
-                    s.set_language(next, tx);
-                }),
-            );
+        let mut notices = row().key("modes-notice").gap(6.0).items_center().child(
+            mode_notice_badge(
+                "language-badge",
+                &icons::GLOBE,
+                format_language_label(s.engine.language),
+                font,
+                theme,
+            )
+            .on_press(|s: &mut AppState, tx: &mut Tx| {
+                let next = crate::engine::next_language(s.engine.language);
+                s.set_language(next, tx);
+            }),
+        );
         if s.engine.is_practice {
             notices = notices.child(
                 row()
