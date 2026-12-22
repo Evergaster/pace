@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1
+
+- Unified toast notifications (success, info, warning, error) into the bottom-center pill across every page, including the typing screen.
+- Pinned the Settings section header above the scroll area so scrolled content no longer shows behind it.
+- Deferred slider config saves until drag release for smoother dragging and fewer disk writes.
+- Sped up startup by loading config once, discovering system fonts in the background, and decoding sound packs lazily.
+- Moved audio stream opening and recovery off the keystroke path to keep typing responsive.
+- Indexed the stats activity query, cut duplicate personal best queries, and surfaced database read errors instead of ignoring them.
+- Properly escaped CSV exports, stopped silently skipping bad rows, and removed blocking `VACUUM` when clearing history.
+- Precomputed command palette search keys and reset selection to the first match when typing a new query.
+- Fixed the font family dropdown accessibility label, cleaned up stale About/fallback text, and dropped the unused `embedded-sans` Rune feature.
+
 ## 0.2.0
 
 - Added in-app self-update directly from the update notification with one-click update and restart.
