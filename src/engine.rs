@@ -80,6 +80,54 @@ pub enum EngineState {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Difficulty {
+    Normal,
+    Expert,
+    Master,
+}
+
+impl Difficulty {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Expert => "expert",
+            Self::Master => "master",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal",
+            Self::Expert => "Expert",
+            Self::Master => "Master",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "expert" => Self::Expert,
+            "master" => Self::Master,
+            _ => Self::Normal,
+        }
+    }
+
+    pub fn next_active(self) -> Self {
+        match self {
+            Self::Expert => Self::Master,
+            Self::Master | Self::Normal => Self::Expert,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailReason {
+    MinAccuracy,
+    MinSpeed,
+    Expert,
+    Master,
+}
+
 #[derive(Clone, Debug)]
 pub struct WordItem {
     pub text: Cow<'static, str>,
@@ -205,8 +253,11 @@ impl Rng {
 pub struct Engine {
     pub mode: TestMode,
     pub mode_limit: usize,
+    pub difficulty: Difficulty,
     pub min_accuracy: u32,
+    pub min_speed: u32,
     pub state: EngineState,
+    pub fail_reason: Option<FailReason>,
     pub is_practice: bool,
 
     pub words: Vec<WordItem>,
@@ -258,8 +309,11 @@ impl Engine {
         Self {
             mode: TestMode::Words,
             mode_limit: 25,
+            difficulty: Difficulty::Normal,
             min_accuracy: 0,
+            min_speed: 0,
             state: EngineState::Idle,
+            fail_reason: None,
             is_practice: false,
             words: Vec::new(),
             current_word_index: 0,
@@ -339,6 +393,7 @@ impl Engine {
 
     fn reset_session_state(&mut self) {
         self.state = EngineState::Idle;
+        self.fail_reason = None;
         self.current_word_index = 0;
         self.start_time = None;
         self.end_time = None;
@@ -597,7 +652,19 @@ impl Engine {
     fn check_min_accuracy_failed(&mut self, now: Instant) -> bool {
         let total = self.acc_correct_keystrokes + self.acc_incorrect_keystrokes;
         if self.min_accuracy > 0 && total > 0 && self.accuracy() < self.min_accuracy as f64 {
-            self.fail_test_at(now);
+            self.fail_with_reason_at(FailReason::MinAccuracy, now);
+            return true;
+        }
+        false
+    }
+
+    fn check_min_speed_failed(&mut self, now: Instant) -> bool {
+        if self.min_speed > 0
+            && self.state == EngineState::Running
+            && self.elapsed_seconds_at(now) >= 2.0
+            && self.net_wpm_at(now) < self.min_speed as f64
+        {
+            self.fail_with_reason_at(FailReason::MinSpeed, now);
             return true;
         }
         false
@@ -613,6 +680,9 @@ impl Engine {
             return false;
         }
 
+        if self.check_min_speed_failed(now) {
+            return true;
+        }
         if self.is_time_expired(now) {
             self.finish_test_at(now);
             return true;
@@ -643,7 +713,20 @@ impl Engine {
                 } else {
                     self.acc_incorrect_keystrokes += 1;
                 }
-                if self.check_min_accuracy_failed(now) {
+                if !perfect {
+                    match self.difficulty {
+                        Difficulty::Expert => {
+                            self.fail_with_reason_at(FailReason::Expert, now);
+                            return true;
+                        }
+                        Difficulty::Master => {
+                            self.fail_with_reason_at(FailReason::Master, now);
+                            return true;
+                        }
+                        Difficulty::Normal => {}
+                    }
+                }
+                if self.check_min_accuracy_failed(now) || self.check_min_speed_failed(now) {
                     return true;
                 }
                 if self.commit_word_and_advance(now) {
@@ -666,6 +749,17 @@ impl Engine {
             self.errors_in_current_second += 1;
             self.acc_incorrect_keystrokes += 1;
             self.words[self.current_word_index].had_error = true;
+            if self.difficulty == Difficulty::Master {
+                let cur_idx = self.current_word_index;
+                let prev_display_w = self.words[cur_idx].display_char_count();
+                self.words[cur_idx].append_char(c);
+                if self.words[cur_idx].display_char_count() != prev_display_w {
+                    self.layout_version += 1;
+                }
+                self.last_keystroke = Some(now);
+                self.fail_with_reason_at(FailReason::Master, now);
+                return true;
+            }
         }
 
         let cur_idx = self.current_word_index;
@@ -681,7 +775,7 @@ impl Engine {
         self.last_keystroke = Some(now);
         self.text_version += 1;
 
-        if self.check_min_accuracy_failed(now) {
+        if self.check_min_accuracy_failed(now) || self.check_min_speed_failed(now) {
             return true;
         }
 
@@ -714,6 +808,9 @@ impl Engine {
             return false;
         }
 
+        if self.check_min_speed_failed(now) {
+            return true;
+        }
         if self.is_time_expired(now) {
             self.finish_test_at(now);
             return true;
@@ -815,6 +912,9 @@ impl Engine {
             self.last_sampled_second += 1;
             self.record_timeline_sample(self.last_sampled_second, 1.0, now);
         }
+        if self.check_min_speed_failed(now) {
+            return true;
+        }
         if self.is_time_expired(now) {
             self.finish_test_at(now);
             return true;
@@ -822,13 +922,18 @@ impl Engine {
         false
     }
 
-    pub fn fail_test_at(&mut self, now: Instant) {
+    pub fn fail_with_reason_at(&mut self, reason: FailReason, now: Instant) {
         if self.state != EngineState::Running {
             return;
         }
         self.state = EngineState::Failed;
+        self.fail_reason = Some(reason);
         self.end_time = Some(now);
         self.text_version += 1;
+    }
+
+    pub fn fail_test_at(&mut self, now: Instant) {
+        self.fail_with_reason_at(FailReason::MinAccuracy, now);
     }
 
     pub fn finish_test_at(&mut self, now: Instant) {
@@ -1152,6 +1257,92 @@ mod tests {
         };
         engine.handle_key(wrong);
         assert_eq!(engine.state, EngineState::Failed);
+        assert_eq!(engine.fail_reason, Some(FailReason::MinAccuracy));
+    }
+
+    #[test]
+    fn expert_mode_should_fail_on_submitting_wrong_word() {
+        let mut engine = Engine::with_seed("english_200", 99);
+        engine.difficulty = Difficulty::Expert;
+        engine.reset(TestMode::Words, 10);
+        let wrong = if engine.words[0].text.starts_with('z') {
+            'q'
+        } else {
+            'z'
+        };
+        engine.handle_key(wrong);
+        assert_eq!(engine.state, EngineState::Running);
+        engine.handle_key(' ');
+        assert_eq!(engine.state, EngineState::Failed);
+        assert_eq!(engine.fail_reason, Some(FailReason::Expert));
+    }
+
+    #[test]
+    fn expert_mode_should_allow_fixing_typo_before_space() {
+        let mut engine = Engine::with_seed("english_200", 99);
+        engine.difficulty = Difficulty::Expert;
+        engine.reset(TestMode::Words, 10);
+        let word = engine.words[0].text.to_string();
+        let wrong = if word.starts_with('z') { 'q' } else { 'z' };
+        engine.handle_key(wrong);
+        assert_eq!(engine.state, EngineState::Running);
+        engine.handle_backspace(false);
+        for c in word.chars() {
+            engine.handle_key(c);
+        }
+        engine.handle_key(' ');
+        assert_eq!(engine.state, EngineState::Running);
+        assert_eq!(engine.current_word_index, 1);
+    }
+
+    #[test]
+    fn expert_mode_should_fail_on_short_word_submit() {
+        let mut engine = Engine::with_seed("english_200", 99);
+        engine.difficulty = Difficulty::Expert;
+        engine.reset(TestMode::Words, 10);
+        let first = engine.words[0].text.chars().next().unwrap();
+        engine.handle_key(first);
+        engine.handle_key(' ');
+        assert_eq!(engine.state, EngineState::Failed);
+        assert_eq!(engine.fail_reason, Some(FailReason::Expert));
+    }
+
+    #[test]
+    fn master_difficulty_should_fail_on_wrong_key_and_short_word() {
+        let mut engine = Engine::with_seed("english_200", 99);
+        engine.difficulty = Difficulty::Master;
+        engine.reset(TestMode::Words, 10);
+        let wrong = if engine.words[0].text.starts_with('z') {
+            'q'
+        } else {
+            'z'
+        };
+        engine.handle_key(wrong);
+        assert_eq!(engine.state, EngineState::Failed);
+        assert_eq!(engine.fail_reason, Some(FailReason::Master));
+
+        engine.reset(TestMode::Words, 10);
+        let first = engine.words[0].text.chars().next().unwrap();
+        engine.handle_key(first);
+        assert_eq!(engine.state, EngineState::Running);
+        engine.handle_key(' ');
+        assert_eq!(engine.state, EngineState::Failed);
+        assert_eq!(engine.fail_reason, Some(FailReason::Master));
+    }
+
+    #[test]
+    fn min_speed_should_wait_2s_then_fail_below_threshold() {
+        let mut engine = Engine::with_seed("english_200", 99);
+        engine.min_speed = 60;
+        engine.reset(TestMode::Words, 10);
+        let t0 = Instant::now();
+        let first = engine.words[0].text.chars().next().unwrap();
+        engine.handle_key_at(first, t0);
+        assert!(!engine.tick_at(t0 + Duration::from_millis(1500)));
+        assert_eq!(engine.state, EngineState::Running);
+        assert!(engine.tick_at(t0 + Duration::from_millis(2100)));
+        assert_eq!(engine.state, EngineState::Failed);
+        assert_eq!(engine.fail_reason, Some(FailReason::MinSpeed));
     }
 
     #[test]

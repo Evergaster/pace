@@ -132,6 +132,24 @@ pub static GIT_BRANCH: Icon = Icon {
     body: r#"<path d="M6 3v12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="6" r="3" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="18" r="3" stroke="currentColor" stroke-width="2"/><path d="M18 9a9 9 0 0 1-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
 };
 
+pub static STAR: Icon = Icon {
+    name: "pace-star",
+    view: 24.0,
+    body: r#"<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>"#,
+};
+
+pub static TARGET: Icon = Icon {
+    name: "pace-target",
+    view: 24.0,
+    body: r#"<circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>"#,
+};
+
+pub static GAUGE: Icon = Icon {
+    name: "pace-gauge",
+    view: 24.0,
+    body: r#"<path d="M12 14l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3.34 19a10 10 0 1 1 17.32 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
+};
+
 pub static WINDOW_MINIMIZE: Icon = Icon {
     name: "pace-win-minimize",
     view: 24.0,

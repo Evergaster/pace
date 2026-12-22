@@ -6,10 +6,26 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
+use crate::engine::{Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
 
 pub const PRESET_FONT_SIZES: [u32; 5] = [26, 30, 36, 42, 52];
 pub const PRESET_UI_SCALES: [u32; 5] = [0, 100, 110, 125, 150];
+pub const PRESET_MIN_ACCURACIES: [u32; 4] = [0, 90, 95, 98];
+pub const PRESET_MIN_SPEEDS: [u32; 6] = [0, 40, 60, 80, 100, 120];
+
+fn next_nonzero_preset(presets: &[u32], current: u32) -> u32 {
+    let active: Vec<u32> = presets.iter().copied().filter(|&v| v > 0).collect();
+    let idx = active.iter().position(|&v| v == current).unwrap_or(0);
+    active[(idx + 1) % active.len()]
+}
+
+pub fn next_active_min_accuracy(current: u32) -> u32 {
+    next_nonzero_preset(&PRESET_MIN_ACCURACIES, current)
+}
+
+pub fn next_active_min_speed(current: u32) -> u32 {
+    next_nonzero_preset(&PRESET_MIN_SPEEDS, current)
+}
 pub const DEFAULT_FONT_SIZE: u32 = 30;
 pub const MIN_FONT_SIZE: u32 = 26;
 pub const MAX_FONT_SIZE: u32 = 52;
@@ -113,7 +129,9 @@ pub struct Config {
     pub language: String,
     pub punctuation: bool,
     pub numbers: bool,
+    pub difficulty: Difficulty,
     pub min_accuracy: u32,
+    pub min_speed: u32,
     pub smooth_caret: bool,
     pub caret_style: CaretStyle,
     pub font_size: u32,
@@ -154,7 +172,9 @@ impl Config {
             language: "english_200".to_owned(),
             punctuation: false,
             numbers: false,
+            difficulty: Difficulty::Normal,
             min_accuracy: 0,
+            min_speed: 0,
             smooth_caret: true,
             caret_style: CaretStyle::Line,
             font_size: 0,
@@ -260,11 +280,21 @@ impl Config {
                         self.numbers = b;
                     }
                 }
+                ("Typing", "difficulty") => {
+                    self.difficulty = Difficulty::from_str(val);
+                }
                 ("Typing", "min_accuracy") => {
                     if let Ok(ma) = val.parse::<u32>()
                         && ma <= 100
                     {
                         self.min_accuracy = ma;
+                    }
+                }
+                ("Typing", "min_speed") => {
+                    if let Ok(ms) = val.parse::<u32>()
+                        && ms <= 300
+                    {
+                        self.min_speed = ms;
                     }
                 }
                 ("Caret", "smooth") => {
@@ -354,6 +384,13 @@ impl Config {
                 _ => {}
             }
         }
+        // Migrate legacy `min_accuracy=100` configs into Difficulty::Master.
+        if self.min_accuracy == 100 {
+            if self.difficulty == Difficulty::Normal {
+                self.difficulty = Difficulty::Master;
+            }
+            self.min_accuracy = 0;
+        }
     }
 
     pub fn save(&self) -> Result<(), String> {
@@ -369,7 +406,7 @@ impl Config {
             )
         })?;
         let ini = format!(
-            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\nmin_accuracy={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
+            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\ndifficulty={}\nmin_accuracy={}\nmin_speed={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
             self.theme_id,
             self.mode.as_str(),
             self.word_limit,
@@ -377,7 +414,9 @@ impl Config {
             self.language,
             self.punctuation,
             self.numbers,
+            self.difficulty.as_str(),
             self.min_accuracy,
+            self.min_speed,
             self.smooth_caret,
             self.caret_style.as_str(),
             self.font_size,
@@ -441,13 +480,15 @@ mod tests {
     fn parse_ini_should_match_pace_format() {
         let mut cfg = Config::with_defaults(PathBuf::from("/tmp/unused-pace-test.ini"));
         cfg.parse_ini(
-            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\nmin_accuracy=98\n[Caret]\nsmooth=false\nstyle=block\n[Appearance]\nfont_family=Maple Mono\nshow_keytips=false\ntransparent_bg=true\nbg_opacity=72\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n[Updates]\nshow_changelog=false\ncheck_updates=false\nlast_seen_version=v0.1.0\n",
+            "[Theme]\nid=tokyo-night\n[Mode]\ntype=time\ntime_limit=60\n[Typing]\npunctuation=true\ndifficulty=expert\nmin_accuracy=98\nmin_speed=80\n[Caret]\nsmooth=false\nstyle=block\n[Appearance]\nfont_family=Maple Mono\nshow_keytips=false\ntransparent_bg=true\nbg_opacity=72\n[Sound]\nclick=akko_lavenders\nvolume=0.75\n[Updates]\nshow_changelog=false\ncheck_updates=false\nlast_seen_version=v0.1.0\n",
         );
         assert_eq!(cfg.theme_id, "tokyo-night");
         assert_eq!(cfg.mode, TestMode::Time);
         assert_eq!(cfg.time_limit, 60);
         assert!(cfg.punctuation);
+        assert_eq!(cfg.difficulty, Difficulty::Expert);
         assert_eq!(cfg.min_accuracy, 98);
+        assert_eq!(cfg.min_speed, 80);
         assert!(!cfg.smooth_caret);
         assert_eq!(cfg.caret_style, CaretStyle::Block);
         assert_eq!(cfg.font_family, "Maple Mono");
@@ -476,6 +517,14 @@ mod tests {
     }
 
     #[test]
+    fn legacy_min_accuracy_100_should_migrate_to_master() {
+        let mut cfg = Config::with_defaults(PathBuf::from("/tmp/unused-pace-test.ini"));
+        cfg.parse_ini("[Typing]\nmin_accuracy=100\n");
+        assert_eq!(cfg.difficulty, Difficulty::Master);
+        assert_eq!(cfg.min_accuracy, 0);
+    }
+
+    #[test]
     fn save_and_load_should_round_trip_atomically() {
         let dir = env::temp_dir().join(format!("pace-cfg-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -486,7 +535,9 @@ mod tests {
         cfg.time_limit = 60;
         cfg.punctuation = true;
         cfg.numbers = true;
+        cfg.difficulty = Difficulty::Master;
         cfg.min_accuracy = 97;
+        cfg.min_speed = 60;
         cfg.save().unwrap();
 
         let loaded = Config::load_from(path);
@@ -495,7 +546,9 @@ mod tests {
         assert_eq!(loaded.time_limit, 60);
         assert!(loaded.punctuation);
         assert!(loaded.numbers);
+        assert_eq!(loaded.difficulty, Difficulty::Master);
         assert_eq!(loaded.min_accuracy, 97);
+        assert_eq!(loaded.min_speed, 60);
 
         let leftover_tmps = fs::read_dir(&dir)
             .unwrap()

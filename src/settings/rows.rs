@@ -7,7 +7,7 @@ use super::widgets::{
     stepped_slider, theme_dots, title_lang, ui_scale_label, volume_meta,
 };
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, TestWidth, TextAlign};
-use crate::engine::TestMode;
+use crate::engine::{Difficulty, TestMode};
 use crate::fonts;
 use crate::theme::Theme;
 
@@ -389,6 +389,28 @@ impl<'a> TabViewCtx<'a> {
         )
     }
 
+    pub(super) fn difficulty_row(&self) -> El {
+        let desc = match self.s.config.difficulty {
+            Difficulty::Normal => "Classic typing test experience",
+            Difficulty::Expert => "Fail if you submit (Space) an incorrect word",
+            Difficulty::Master => "Fail on a single incorrect key (100% accuracy)",
+        };
+        setting_row(
+            "row-difficulty",
+            "Difficulty",
+            desc,
+            dropdown_trigger(
+                "dd-difficulty",
+                "difficulty",
+                self.dd_open("difficulty"),
+                None,
+                self.s.config.difficulty.label(),
+                self.sp,
+            ),
+            self.sp,
+        )
+    }
+
     pub(super) fn min_acc_row(&self) -> El {
         let lbl = if self.s.config.min_accuracy == 0 {
             "Off".to_owned()
@@ -403,6 +425,28 @@ impl<'a> TabViewCtx<'a> {
                 "dd-min-acc",
                 "min_acc",
                 self.dd_open("min_acc"),
+                None,
+                &lbl,
+                self.sp,
+            ),
+            self.sp,
+        )
+    }
+
+    pub(super) fn min_speed_row(&self) -> El {
+        let lbl = if self.s.config.min_speed == 0 {
+            "Off".to_owned()
+        } else {
+            format!("{} WPM", self.s.config.min_speed)
+        };
+        setting_row(
+            "row-min-speed",
+            "Min speed",
+            "Fail the test if net WPM drops below this threshold",
+            dropdown_trigger(
+                "dd-min-speed",
+                "min_speed",
+                self.dd_open("min_speed"),
                 None,
                 &lbl,
                 self.sp,

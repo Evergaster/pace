@@ -7,8 +7,10 @@ use super::widgets::{
     SettingsPal, mono, mono_tnum, ring_in, ring_out, theme_dots, title_lang, ui_scale_label,
 };
 use crate::AppState;
-use crate::config::{PRESET_UI_SCALES, TestWidth, TextAlign};
-use crate::engine::{SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
+use crate::config::{
+    PRESET_MIN_ACCURACIES, PRESET_MIN_SPEEDS, PRESET_UI_SCALES, TestWidth, TextAlign,
+};
+use crate::engine::{Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
 use crate::fonts;
 use crate::icons;
 use crate::motion::DROPDOWN_SPRINGS;
@@ -25,7 +27,9 @@ pub(super) fn dropdown_accessible_name(dd_id: &'static str) -> &'static str {
         "mode" => "Default mode",
         "limit" => "Length",
         "language" => "Language",
+        "difficulty" => "Difficulty",
         "min_acc" => "Minimum accuracy",
+        "min_speed" => "Minimum speed",
         "sound" => "Sound pack",
         _ => dd_id,
     }
@@ -367,11 +371,33 @@ pub(super) fn build_dropdown_menu(
                     })
                     .collect(),
             ),
+            "difficulty" => (
+                "dd-difficulty",
+                "Difficulty",
+                156.0,
+                [Difficulty::Normal, Difficulty::Expert, Difficulty::Master]
+                    .iter()
+                    .map(|&diff| {
+                        let active = s.config.difficulty == diff;
+                        dropdown_option(
+                            format!("dd-opt-diff-{}", diff.as_str()),
+                            None,
+                            diff.label().to_owned(),
+                            active,
+                            sp,
+                            move |s, tx| {
+                                s.set_difficulty(diff, tx);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
+            ),
             "min_acc" => (
                 "dd-min-acc",
                 "Min accuracy",
                 156.0,
-                [0u32, 90, 95, 98, 100]
+                PRESET_MIN_ACCURACIES
                     .iter()
                     .map(|&acc| {
                         let active = s.config.min_accuracy == acc;
@@ -388,6 +414,33 @@ pub(super) fn build_dropdown_menu(
                             sp,
                             move |s, tx| {
                                 s.set_min_accuracy(acc, tx);
+                                s.close_settings_dropdown();
+                            },
+                        )
+                    })
+                    .collect(),
+            ),
+            "min_speed" => (
+                "dd-min-speed",
+                "Min speed",
+                156.0,
+                PRESET_MIN_SPEEDS
+                    .iter()
+                    .map(|&speed| {
+                        let active = s.config.min_speed == speed;
+                        let lbl = if speed == 0 {
+                            "Off".to_owned()
+                        } else {
+                            format!("{speed} WPM")
+                        };
+                        dropdown_option(
+                            format!("dd-opt-speed-{speed}"),
+                            None,
+                            lbl,
+                            active,
+                            sp,
+                            move |s, tx| {
+                                s.set_min_speed(speed, tx);
                                 s.close_settings_dropdown();
                             },
                         )

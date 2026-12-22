@@ -5,9 +5,12 @@ use rune::{
     text_input,
 };
 
-use crate::config::{CaretStyle, PRESET_FONT_SIZES, PRESET_UI_SCALES, TestWidth, TextAlign};
+use crate::config::{
+    CaretStyle, PRESET_FONT_SIZES, PRESET_MIN_ACCURACIES, PRESET_MIN_SPEEDS, PRESET_UI_SCALES,
+    TestWidth, TextAlign,
+};
 use crate::engine::{
-    SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
+    Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
 };
 use crate::fonts;
 use crate::icons;
@@ -22,7 +25,9 @@ pub enum CommandAction {
     SetLanguage(&'static str),
     TogglePunctuation,
     ToggleNumbers,
+    SetDifficulty(Difficulty),
     SetMinAccuracy(u32),
+    SetMinSpeed(u32),
     SetSmoothCaret(bool),
     SetCaretStyle(CaretStyle),
     SetFontFamily(String),
@@ -157,7 +162,9 @@ impl CommandItem {
             CommandAction::SetLanguage(lang) => ctx.engine.language == *lang,
             CommandAction::TogglePunctuation => ctx.engine.punctuation_enabled,
             CommandAction::ToggleNumbers => ctx.engine.numbers_enabled,
+            CommandAction::SetDifficulty(d) => ctx.engine.difficulty == *d,
             CommandAction::SetMinAccuracy(acc) => ctx.engine.min_accuracy == *acc,
+            CommandAction::SetMinSpeed(sp) => ctx.engine.min_speed == *sp,
             CommandAction::SetSmoothCaret(on) => ctx.config.smooth_caret == *on,
             CommandAction::SetCaretStyle(st) => ctx.config.caret_style == *st,
             CommandAction::SetFontFamily(name) => {
@@ -325,17 +332,45 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
         CommandAction::ToggleNumbers,
     ));
 
-    for (acc, id) in [
-        (0, "min-accuracy-0"),
-        (90, "min-accuracy-90"),
-        (95, "min-accuracy-95"),
-        (98, "min-accuracy-98"),
-        (100, "min-accuracy-100"),
+    for (diff, id, subtitle) in [
+        (
+            Difficulty::Normal,
+            "difficulty-normal",
+            "Classic typing test experience",
+        ),
+        (
+            Difficulty::Expert,
+            "difficulty-expert",
+            "Fail test if you submit an incorrect word",
+        ),
+        (
+            Difficulty::Master,
+            "difficulty-master",
+            "Fail test on a single wrong key",
+        ),
     ] {
-        let title = match acc {
-            0 => "Min accuracy > off".to_owned(),
-            100 => "Min accuracy > 100% (master)".to_owned(),
-            _ => format!("Min accuracy > {acc}%"),
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            format!("Difficulty > {}", diff.label()),
+            subtitle.to_owned(),
+            "Typing",
+            None,
+            CommandAction::SetDifficulty(diff),
+        ));
+    }
+
+    for acc in PRESET_MIN_ACCURACIES {
+        let id = match acc {
+            0 => "min-accuracy-0",
+            90 => "min-accuracy-90",
+            95 => "min-accuracy-95",
+            98 => "min-accuracy-98",
+            _ => continue,
+        };
+        let title = if acc == 0 {
+            "Min accuracy > off".to_owned()
+        } else {
+            format!("Min accuracy > {acc}%")
         };
         let subtitle = if acc == 0 {
             "Do not fail test on low accuracy".to_owned()
@@ -349,6 +384,36 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             "Typing",
             None,
             CommandAction::SetMinAccuracy(acc),
+        ));
+    }
+
+    for speed in PRESET_MIN_SPEEDS {
+        let id = match speed {
+            0 => "min-speed-0",
+            40 => "min-speed-40",
+            60 => "min-speed-60",
+            80 => "min-speed-80",
+            100 => "min-speed-100",
+            120 => "min-speed-120",
+            _ => continue,
+        };
+        let title = if speed == 0 {
+            "Min speed > off".to_owned()
+        } else {
+            format!("Min speed > {speed} WPM")
+        };
+        let subtitle = if speed == 0 {
+            "Do not fail test on low typing speed".to_owned()
+        } else {
+            format!("Fail test if net speed falls below {speed} WPM")
+        };
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            title,
+            subtitle,
+            "Typing",
+            None,
+            CommandAction::SetMinSpeed(speed),
         ));
     }
 
@@ -722,7 +787,9 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
         CommandAction::SetLanguage(lang) => s.set_language(lang, tx),
         CommandAction::TogglePunctuation => s.toggle_punctuation(tx),
         CommandAction::ToggleNumbers => s.toggle_numbers(tx),
+        CommandAction::SetDifficulty(d) => s.set_difficulty(d, tx),
         CommandAction::SetMinAccuracy(acc) => s.set_min_accuracy(acc, tx),
+        CommandAction::SetMinSpeed(sp) => s.set_min_speed(sp, tx),
         CommandAction::SetSmoothCaret(on) => s.set_smooth_caret(on),
         CommandAction::SetCaretStyle(st) => s.set_caret_style(st),
         CommandAction::SetFontFamily(name) => s.set_font_family(&name),

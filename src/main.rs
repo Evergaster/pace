@@ -21,7 +21,7 @@ use rune::tok::Family;
 use rune::{AppSpec, Cx, El, Key, KeyEvent, TextEdit, Tx};
 
 use config::{CaretStyle, Config, PRESET_FONT_SIZES, TestWidth, TextAlign};
-use engine::{Engine, EngineState, TestMode};
+use engine::{Difficulty, Engine, EngineState, TestMode};
 use palette::{CommandItem, build_commands};
 use sound::SoundManager;
 use stats::{StatsSnapshot, StatsStore};
@@ -247,7 +247,9 @@ impl AppState {
         let mut engine = Engine::new(&config.language);
         engine.set_punctuation(config.punctuation, false);
         engine.set_numbers(config.numbers, false);
+        engine.difficulty = config.difficulty;
         engine.min_accuracy = config.min_accuracy;
+        engine.min_speed = config.min_speed;
         let start_limit = if config.mode == TestMode::Words {
             config.word_limit
         } else {
@@ -807,7 +809,9 @@ impl AppState {
         self.engine.change_language(&self.config.language, false);
         self.engine.set_punctuation(self.config.punctuation, false);
         self.engine.set_numbers(self.config.numbers, false);
+        self.engine.difficulty = self.config.difficulty;
         self.engine.min_accuracy = self.config.min_accuracy;
+        self.engine.min_speed = self.config.min_speed;
         let limit = if self.config.mode == TestMode::Words {
             self.config.word_limit
         } else {
@@ -950,9 +954,23 @@ impl AppState {
         self.apply_config_reset(tx);
     }
 
+    pub fn set_difficulty(&mut self, difficulty: Difficulty, tx: &mut Tx) {
+        self.engine.difficulty = difficulty;
+        self.config.difficulty = difficulty;
+        self.save_config();
+        self.apply_config_reset(tx);
+    }
+
     pub fn set_min_accuracy(&mut self, acc: u32, tx: &mut Tx) {
         self.engine.min_accuracy = acc;
         self.config.min_accuracy = acc;
+        self.save_config();
+        self.apply_config_reset(tx);
+    }
+
+    pub fn set_min_speed(&mut self, speed: u32, tx: &mut Tx) {
+        self.engine.min_speed = speed;
+        self.config.min_speed = speed;
         self.save_config();
         self.apply_config_reset(tx);
     }

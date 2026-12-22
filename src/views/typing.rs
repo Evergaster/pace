@@ -10,13 +10,41 @@ use super::layout::{LayoutCache, typing_arena_width};
 use super::{app_footer, key_hint};
 use crate::AppState;
 use crate::config::CaretStyle;
-use crate::engine::{EngineState, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label};
+use crate::engine::{
+    Difficulty, EngineState, FailReason, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
+};
 use crate::fonts;
 use crate::icons;
 use crate::motion::{
     BLINK_FADE_SECS, CARET_SPRING, EASE_OUT, FOCUS_FADE_IN_SECS, FOCUS_FADE_OUT_SECS, SCROLL_SPRING,
 };
 use crate::theme::Theme;
+
+fn mode_notice_badge(
+    key: &'static str,
+    ico: &'static Icon,
+    label: String,
+    font: Family,
+    theme: &Theme,
+) -> El {
+    row()
+        .key(key)
+        .px(10.0)
+        .py(4.0)
+        .gap(7.0)
+        .radius(6.0)
+        .items_center()
+        .opacity(0.75)
+        .hover(Color::WHITE.alpha(0.05))
+        .cursor(Cursor::Pointer)
+        .child(icon(ico, 14.0).color(theme.text_subtle))
+        .child(
+            text(label)
+                .font(fonts::style(font, 14.0, 400.0))
+                .color(theme.text_subtle)
+                .nowrap(),
+        )
+}
 
 fn mode_button(
     key: String,
@@ -232,42 +260,112 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     };
 
     let hud_el = if is_idle {
-        row()
-            .key("language-badge")
-            .px(10.0)
-            .py(4.0)
-            .gap(8.0)
-            .radius(6.0)
+        let mut notices = row()
+            .key("modes-notice")
+            .gap(6.0)
             .items_center()
-            .opacity(0.75)
-            .hover(Color::WHITE.alpha(0.05))
-            .cursor(Cursor::Pointer)
-            .child(icon(&icons::GLOBE, 15.0).color(theme.text_subtle))
             .child(
-                text(format_language_label(s.engine.language))
-                    .font(fonts::style(font, 14.0, 400.0))
-                    .color(theme.text_subtle),
-            )
-            .on_press(|s: &mut AppState, tx: &mut Tx| {
-                let next = crate::engine::next_language(s.engine.language);
-                s.set_language(next, tx);
-            })
+                mode_notice_badge(
+                    "language-badge",
+                    &icons::GLOBE,
+                    format_language_label(s.engine.language),
+                    font,
+                    theme,
+                )
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                    let next = crate::engine::next_language(s.engine.language);
+                    s.set_language(next, tx);
+                }),
+            );
+        if s.engine.is_practice {
+            notices = notices.child(
+                row()
+                    .key("practice-badge")
+                    .px(10.0)
+                    .py(4.0)
+                    .gap(7.0)
+                    .radius(6.0)
+                    .items_center()
+                    .opacity(0.75)
+                    .child(icon(&icons::ROTATE_CW, 14.0).color(theme.accent))
+                    .child(
+                        text("practice")
+                            .font(fonts::style(font, 14.0, 400.0))
+                            .color(theme.accent)
+                            .nowrap(),
+                    ),
+            );
+        }
+        if s.engine.difficulty != Difficulty::Normal {
+            notices = notices.child(
+                mode_notice_badge(
+                    "difficulty-badge",
+                    &icons::STAR,
+                    s.engine.difficulty.as_str().to_owned(),
+                    font,
+                    theme,
+                )
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                    let next = s.engine.difficulty.next_active();
+                    s.set_difficulty(next, tx);
+                }),
+            );
+        }
+        if s.engine.min_accuracy > 0 {
+            notices = notices.child(
+                mode_notice_badge(
+                    "min-acc-badge",
+                    &icons::TARGET,
+                    format!("min {}% acc", s.engine.min_accuracy),
+                    font,
+                    theme,
+                )
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                    let next = crate::config::next_active_min_accuracy(s.engine.min_accuracy);
+                    s.set_min_accuracy(next, tx);
+                }),
+            );
+        }
+        if s.engine.min_speed > 0 {
+            notices = notices.child(
+                mode_notice_badge(
+                    "min-speed-badge",
+                    &icons::GAUGE,
+                    format!("min {} wpm", s.engine.min_speed),
+                    font,
+                    theme,
+                )
+                .on_press(|s: &mut AppState, tx: &mut Tx| {
+                    let next = crate::config::next_active_min_speed(s.engine.min_speed);
+                    s.set_min_speed(next, tx);
+                }),
+            );
+        }
+        notices
     } else {
         let (hud_str, color) = if is_failed {
-            let acc = s.engine.accuracy();
-            let acc_str = if acc == acc.floor() {
-                format!("{}%", acc as i32)
-            } else {
-                let mut r = (acc * 10.0).round() / 10.0;
-                if r >= s.engine.min_accuracy as f64 {
-                    r = s.engine.min_accuracy as f64 - 0.1;
+            let msg = match s.engine.fail_reason {
+                Some(FailReason::Expert) => "test failed (wrong word)".to_owned(),
+                Some(FailReason::Master) => "test failed (wrong key)".to_owned(),
+                Some(FailReason::MinSpeed) => {
+                    let wpm = s.engine.net_wpm().round().max(0.0) as i32;
+                    format!("test failed ({wpm} < {} wpm)", s.engine.min_speed)
                 }
-                format!("{r:.1}%")
+                Some(FailReason::MinAccuracy) | None => {
+                    let acc = s.engine.accuracy();
+                    let acc_str = if acc == acc.floor() {
+                        format!("{}%", acc as i32)
+                    } else {
+                        let mut r = (acc * 10.0).round() / 10.0;
+                        if r >= s.engine.min_accuracy as f64 {
+                            r = s.engine.min_accuracy as f64 - 0.1;
+                        }
+                        format!("{r:.1}%")
+                    };
+                    format!("test failed ({acc_str} < {}%)", s.engine.min_accuracy)
+                }
             };
-            (
-                format!("test failed ({acc_str} < {}%)", s.engine.min_accuracy),
-                theme.error,
-            )
+            (msg, theme.error)
         } else if s.engine.mode == TestMode::Words {
             (
                 format!("{}/{}", s.engine.current_word_index, s.engine.mode_limit),

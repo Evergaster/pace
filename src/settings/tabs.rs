@@ -156,9 +156,20 @@ fn search_tab(
     if matches_query(raw_query, &["numbers", "digits", "numeric"]) {
         typing_rows.push(ctx.num_row());
     }
+    if matches_query(
+        raw_query,
+        &["difficulty", "normal", "expert", "master", "fail", "strict"],
+    ) {
+        typing_rows.push(ctx.difficulty_row());
+        visible_dropdowns.push("difficulty");
+    }
     if matches_query(raw_query, &["accuracy", "min", "fail", "threshold"]) {
         typing_rows.push(ctx.min_acc_row());
         visible_dropdowns.push("min_acc");
+    }
+    if matches_query(raw_query, &["speed", "wpm", "min", "fail", "threshold"]) {
+        typing_rows.push(ctx.min_speed_row());
+        visible_dropdowns.push("min_speed");
     }
     if !typing_rows.is_empty() {
         groups.push(section_group("grp-typing", "Typing", ctx.sp, typing_rows));
@@ -295,12 +306,21 @@ fn typing_tab(
             ctx.mode_row(),
             ctx.limit_row(),
             ctx.lang_row(),
+            ctx.difficulty_row(),
             ctx.min_acc_row(),
+            ctx.min_speed_row(),
             ctx.punc_row(),
             ctx.num_row(),
         ],
     ));
-    visible_dropdowns.extend(["mode", "limit", "language", "min_acc"]);
+    visible_dropdowns.extend([
+        "mode",
+        "limit",
+        "language",
+        "difficulty",
+        "min_acc",
+        "min_speed",
+    ]);
 }
 
 fn sound_tab(
