@@ -459,12 +459,13 @@ impl<'a> TabViewCtx<'a> {
         let lbl = match self.s.sound.pack.as_str() {
             "nk_creams" => "NK Creams",
             "akko_lavenders" => "Akko Lavenders",
+            "rubber_keys" => "Rubber Keys",
             _ => "Off",
         };
         setting_row(
             "row-sound",
             "Sound pack",
-            "Mechanical switch clicks, plays a sample on change",
+            "Key press sounds, plays a sample on change",
             dropdown_trigger(
                 "dd-sound",
                 "sound",

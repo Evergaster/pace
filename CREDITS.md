@@ -11,9 +11,10 @@ Pace builds upon open-source projects, datasets, and community assets. This docu
 
 Assets, formulas, and design inspiration from Monkeytype:
 
-1. **Mechanical Switch Audio Samples:**
+1. **Mechanical Switch & Keypress Audio Samples:**
    - NovelKeys Cream keypress audio profiles (`assets/sounds/nk_creams/`)
    - Akko Lavender Purple keypress audio profiles (`assets/sounds/akko_lavenders/`)
+   - Rubber Keys keypress audio profiles (`assets/sounds/rubber_keys/`)
 2. **Wordlist Dictionaries:**
    - `english_200.txt`, `english_1k.txt`, `english_5k.txt`, and `english_10k.txt` (`assets/words/`)
 3. **Calculation Formulas:**

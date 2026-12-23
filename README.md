@@ -37,7 +37,7 @@
   - Live system monospace **Font family** picker (defaulting to `JetBrainsMono Nerd Font`) with TTF/OTF/TTC advance-width measurement so the caret and line layout stay pixel-locked for any chosen font.
   - Automatic OS text-size scaling (`Auto`) plus manual `UI scale` overrides (`100%`, `110%`, `125%`, `150%`) via device-scale zoom so glyphs, icons, and hairlines stay razor-sharp.
   - Arena font scaling from `26px` to `52px`, configurable alignment (`Left`, `Center`, `Right`, and Knuth-Plass balanced `Justify`), and width presets (`Normal`, `Wide`, `Max`).
-- **Mechanical Audio Feedback**: Authentic NovelKeys Cream and Akko Lavender switch packs with embedded WAV assets and a pure-Rust cross-platform audio backend (`cpal`: PipeWire/ALSA on Linux, CoreAudio on macOS, WASAPI on Windows).
+- **Keypress Audio Feedback**: NovelKeys Cream, Akko Lavender, and Rubber Keys sound packs with embedded WAV assets and a pure-Rust cross-platform audio backend (`cpal`: PipeWire/ALSA on Linux, CoreAudio on macOS, WASAPI on Windows).
 
 ## Keybindings
 

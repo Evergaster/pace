@@ -454,6 +454,7 @@ pub(super) fn build_dropdown_menu(
                 [
                     ("nk_creams", "NK Creams"),
                     ("akko_lavenders", "Akko Lavenders"),
+                    ("rubber_keys", "Rubber Keys"),
                     ("off", "Off"),
                 ]
                 .iter()

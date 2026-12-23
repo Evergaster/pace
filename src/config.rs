@@ -358,7 +358,9 @@ impl Config {
                         self.window_maximized = b;
                     }
                 }
-                ("Sound", "click") if matches!(val, "off" | "nk_creams" | "akko_lavenders") => {
+                ("Sound", "click")
+                    if matches!(val, "off" | "nk_creams" | "akko_lavenders" | "rubber_keys") =>
+                {
                     self.sound_click = val.to_owned();
                 }
                 ("Sound", "volume") => {

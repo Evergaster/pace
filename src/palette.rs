@@ -637,6 +637,12 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             "Akko Lavenders (mechanical)",
             "Play Akko Lavender Purple mechanical switch sound on key press",
         ),
+        (
+            "rubber_keys",
+            "sound-rubber-keys",
+            "Rubber Keys",
+            "Play soft rubber key press sound on key press",
+        ),
         ("off", "sound-off", "Off", "Disable key click sounds"),
     ] {
         items.push(CommandItem::new(

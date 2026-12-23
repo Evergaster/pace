@@ -33,6 +33,14 @@ const AKKO_LAVENDERS: [&[u8]; 10] = [
     include_bytes!("../assets/sounds/akko_lavenders/10.wav"),
 ];
 
+const RUBBER_KEYS: [&[u8]; 5] = [
+    include_bytes!("../assets/sounds/rubber_keys/1.wav"),
+    include_bytes!("../assets/sounds/rubber_keys/2.wav"),
+    include_bytes!("../assets/sounds/rubber_keys/3.wav"),
+    include_bytes!("../assets/sounds/rubber_keys/4.wav"),
+    include_bytes!("../assets/sounds/rubber_keys/5.wav"),
+];
+
 /// Decoded interleaved stereo PCM normalized to `-1.0..=1.0`.
 #[derive(Clone, Debug)]
 struct Sample {
@@ -44,6 +52,7 @@ struct Sample {
 struct LazyPackCache {
     nk_creams: OnceLock<Vec<Arc<Sample>>>,
     akko_lavenders: OnceLock<Vec<Arc<Sample>>>,
+    rubber_keys: OnceLock<Vec<Arc<Sample>>>,
 }
 
 fn decode_pack(raw: &[&[u8]]) -> Vec<Arc<Sample>> {
@@ -57,6 +66,7 @@ impl LazyPackCache {
         Self {
             nk_creams: OnceLock::new(),
             akko_lavenders: OnceLock::new(),
+            rubber_keys: OnceLock::new(),
         }
     }
 
@@ -65,6 +75,7 @@ impl LazyPackCache {
             "akko_lavenders" => self
                 .akko_lavenders
                 .get_or_init(|| decode_pack(&AKKO_LAVENDERS)),
+            "rubber_keys" => self.rubber_keys.get_or_init(|| decode_pack(&RUBBER_KEYS)),
             _ => self.nk_creams.get_or_init(|| decode_pack(&NK_CREAMS)),
         }
     }
@@ -642,15 +653,22 @@ mod tests {
         let cache = LazyPackCache::new();
         assert!(cache.nk_creams.get().is_none());
         assert!(cache.akko_lavenders.get().is_none());
+        assert!(cache.rubber_keys.get().is_none());
 
         let nk = cache.get("nk_creams");
         assert_eq!(nk.len(), NK_CREAMS.len());
         assert!(cache.nk_creams.get().is_some());
         assert!(cache.akko_lavenders.get().is_none());
+        assert!(cache.rubber_keys.get().is_none());
 
         let akko = cache.get("akko_lavenders");
         assert_eq!(akko.len(), AKKO_LAVENDERS.len());
         assert!(cache.akko_lavenders.get().is_some());
+        assert!(cache.rubber_keys.get().is_none());
+
+        let rubber = cache.get("rubber_keys");
+        assert_eq!(rubber.len(), RUBBER_KEYS.len());
+        assert!(cache.rubber_keys.get().is_some());
     }
 
     #[test]
@@ -658,9 +676,11 @@ mod tests {
         let p = packs();
         let nk = p.get("nk_creams");
         let akko = p.get("akko_lavenders");
+        let rubber = p.get("rubber_keys");
         assert_eq!(nk.len(), NK_CREAMS.len());
         assert_eq!(akko.len(), AKKO_LAVENDERS.len());
-        for s in nk.iter().chain(akko.iter()) {
+        assert_eq!(rubber.len(), RUBBER_KEYS.len());
+        for s in nk.iter().chain(akko.iter()).chain(rubber.iter()) {
             assert!(s.frames > 0);
             assert_eq!(s.pcm.len(), s.frames * 2);
             assert!(s.rate >= 8_000.0);
