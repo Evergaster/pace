@@ -88,7 +88,7 @@ El tema **GTK4 (Sistema)** (`id=gtk`) toma los colores activos de GTK4/libadwait
 Install the latest release into `~/.local/bin/pace` (no `sudo` required, SHA-256 verified):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fahadshahbaz/pace/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Evergaster/pace/main/install.sh | sh
 ```
 
 Update anytime from the terminal:
@@ -97,7 +97,7 @@ Update anytime from the terminal:
 pace update
 ```
 
-Or download `pace-linux-x86_64.tar.gz` and `SHA256SUMS` directly from [GitHub Releases](https://github.com/fahadshahbaz/pace/releases).
+Or download `pace-linux-x86_64.tar.gz` and `SHA256SUMS` directly from [GitHub Releases](https://github.com/Evergaster/pace/releases).
 
 ## Building from Source
 

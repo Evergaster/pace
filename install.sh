@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-REPO="fahadshahbaz/pace"
+REPO="Evergaster/pace"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 APP_DIR="$DATA_DIR/applications"

@@ -332,6 +332,15 @@ const ES_TABLE: &[(&str, &str)] = &[
         "Mechanical switch clicks, plays a sample on change",
         "Clics de interruptor mecánico, suena una muestra al cambiar",
     ),
+    (
+        "Key press sounds, plays a sample on change",
+        "Sonidos al pulsar, reproduce una muestra al cambiar",
+    ),
+    ("Rubber Keys", "Rubber Keys"),
+    (
+        "Play soft rubber key press sound on key press",
+        "Reproduce el sonido suave de tecla de goma al pulsar",
+    ),
     ("Audio status", "Estado del audio"),
     ("Volume", "Volumen"),
     (

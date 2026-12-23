@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1-es.1
+
+Fork en español de Pace (base: 0.2.1 de fahadshahbaz/pace).
+
+- Interfaz traducible al español: `Auto` sigue el idioma del sistema (`es_MX`, `es_ES`…), o se fija en Ajustes → Idioma de la interfaz, en la paleta o con `PACE_UI_LANG=es|en` (`[Appearance] ui_language=auto|es|en`).
+- Listas de palabras en español: `spanish_200`, `spanish_1k`, `spanish_5k`, `spanish_10k` (de Monkeytype).
+- Puntuación española: apertura con `¿` / `¡` y cierre con `?` / `!`; números con coma decimal y punto de millares.
+- Tema `GTK4 (Sistema)`: usa los colores activos de GTK4/libadwaita (GSettings + `~/.config/gtk-4.0/gtk.css` y sus `@import`, incluido el CSS que genera Noctalia), ajustados a los mínimos de contraste WCAG.
+- Autoactualización (`pace update` y la app) apuntando a las releases de este fork (`Evergaster/pace`).
+- Incluye el paquete de sonido `Rubber Keys` de upstream main.
+- README y CREDITS con la documentación en español y la atribución de las listas de palabras.
+
 ## 0.2.1
 
 - Unified toast notifications (success, info, warning, error) into the bottom-center pill across every page, including the typing screen.

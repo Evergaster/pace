@@ -9,7 +9,7 @@ use std::thread;
 
 use rune::Waker;
 
-pub const REPO: &str = "fahadshahbaz/pace";
+pub const REPO: &str = "Evergaster/pace";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const ICON_SIZE_DIR: &str = "1024x1024";
 
@@ -901,18 +901,18 @@ mod tests {
         assert_eq!(info.version, "0.2.0");
         assert_eq!(
             info.html_url,
-            "https://github.com/fahadshahbaz/pace/releases/tag/v0.2.0"
+            "https://github.com/Evergaster/pace/releases/tag/v0.2.0"
         );
 
         let evil_origin = r#"{
             "tag_name": "v0.2.0",
-            "html_url": "https://evil.example/fahadshahbaz/pace/releases/tag/v0.2.0"
+            "html_url": "https://evil.example/Evergaster/pace/releases/tag/v0.2.0"
         }"#;
         let info_evil =
             parse_latest_release(evil_origin).expect("valid release with untrusted url");
         assert_eq!(
             info_evil.html_url,
-            "https://github.com/fahadshahbaz/pace/releases/tag/v0.2.0"
+            "https://github.com/Evergaster/pace/releases/tag/v0.2.0"
         );
 
         let dup_key = r#"{
