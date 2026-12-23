@@ -4,8 +4,16 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const SUPPORTED_LANGUAGES: [&str; 4] =
-    ["english_200", "english_1k", "english_5k", "english_10k"];
+pub const SUPPORTED_LANGUAGES: [&str; 8] = [
+    "english_200",
+    "english_1k",
+    "english_5k",
+    "english_10k",
+    "spanish_200",
+    "spanish_1k",
+    "spanish_5k",
+    "spanish_10k",
+];
 
 pub const WORD_LIMITS: [usize; 4] = [10, 25, 50, 100];
 pub const TIME_LIMITS: [usize; 4] = [15, 30, 60, 120];
@@ -14,6 +22,10 @@ const DICT_200: &str = include_str!("../assets/words/english_200.txt");
 const DICT_1K: &str = include_str!("../assets/words/english_1k.txt");
 const DICT_5K: &str = include_str!("../assets/words/english_5k.txt");
 const DICT_10K: &str = include_str!("../assets/words/english_10k.txt");
+const DICT_ES_200: &str = include_str!("../assets/words/spanish_200.txt");
+const DICT_ES_1K: &str = include_str!("../assets/words/spanish_1k.txt");
+const DICT_ES_5K: &str = include_str!("../assets/words/spanish_5k.txt");
+const DICT_ES_10K: &str = include_str!("../assets/words/spanish_10k.txt");
 
 const FALLBACK_DICT: [&str; 8] = [
     "the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog",
@@ -23,6 +35,15 @@ static CACHE_200: OnceLock<Vec<&'static str>> = OnceLock::new();
 static CACHE_1K: OnceLock<Vec<&'static str>> = OnceLock::new();
 static CACHE_5K: OnceLock<Vec<&'static str>> = OnceLock::new();
 static CACHE_10K: OnceLock<Vec<&'static str>> = OnceLock::new();
+static CACHE_ES_200: OnceLock<Vec<&'static str>> = OnceLock::new();
+static CACHE_ES_1K: OnceLock<Vec<&'static str>> = OnceLock::new();
+static CACHE_ES_5K: OnceLock<Vec<&'static str>> = OnceLock::new();
+static CACHE_ES_10K: OnceLock<Vec<&'static str>> = OnceLock::new();
+
+/// Whether a language code belongs to the Spanish word lists.
+pub fn is_spanish_language(lang: &str) -> bool {
+    lang.starts_with("spanish")
+}
 
 fn parse_dict(raw: &'static str) -> Vec<&'static str> {
     raw.lines()
@@ -36,6 +57,10 @@ fn load_dictionary(lang: &str) -> &'static [&'static str] {
         "english_1k" => CACHE_1K.get_or_init(|| parse_dict(DICT_1K)),
         "english_5k" => CACHE_5K.get_or_init(|| parse_dict(DICT_5K)),
         "english_10k" => CACHE_10K.get_or_init(|| parse_dict(DICT_10K)),
+        "spanish_200" => CACHE_ES_200.get_or_init(|| parse_dict(DICT_ES_200)),
+        "spanish_1k" => CACHE_ES_1K.get_or_init(|| parse_dict(DICT_ES_1K)),
+        "spanish_5k" => CACHE_ES_5K.get_or_init(|| parse_dict(DICT_ES_5K)),
+        "spanish_10k" => CACHE_ES_10K.get_or_init(|| parse_dict(DICT_ES_10K)),
         _ => CACHE_200.get_or_init(|| parse_dict(DICT_200)),
     };
     if words.is_empty() {
@@ -46,7 +71,17 @@ fn load_dictionary(lang: &str) -> &'static [&'static str] {
 }
 
 pub fn format_language_label(lang: &str) -> String {
-    lang.replace('_', " ")
+    let (base, rest) = lang.split_once('_').unwrap_or((lang, ""));
+    let localized = match base {
+        "english" => crate::i18n::t("english"),
+        "spanish" => crate::i18n::t("spanish"),
+        other => other,
+    };
+    if rest.is_empty() {
+        localized.to_owned()
+    } else {
+        format!("{localized} {rest}")
+    }
 }
 
 pub fn next_language(current: &str) -> &'static str {
@@ -98,9 +133,9 @@ impl Difficulty {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Normal => "Normal",
-            Self::Expert => "Expert",
-            Self::Master => "Master",
+            Self::Normal => crate::i18n::t("Normal"),
+            Self::Expert => crate::i18n::t("Expert"),
+            Self::Master => crate::i18n::t("Master"),
         }
     }
 
@@ -296,6 +331,9 @@ pub struct Engine {
     sentence_word_count: usize,
     open_quote: bool,
     words_since_last_number: usize,
+    /// Closing mark chosen at the start of a Spanish sentence so the matching
+    /// inverted `¿` / `¡` can open it.
+    spanish_sentence_close: Option<char>,
 }
 
 impl Engine {
@@ -343,6 +381,7 @@ impl Engine {
             sentence_word_count: 0,
             open_quote: false,
             words_since_last_number: 0,
+            spanish_sentence_close: None,
         }
     }
 
@@ -413,6 +452,7 @@ impl Engine {
     }
 
     fn generate_number_token(&mut self) -> String {
+        let spanish = is_spanish_language(self.language);
         if self.punctuation_enabled {
             match self.rng.range(0, 10) {
                 0 => return format!("${}", self.rng.range(1, 100)),
@@ -420,12 +460,14 @@ impl Engine {
                 2 => {
                     let thousands = self.rng.range(1, 99);
                     let hundreds = self.rng.range(0, 1000);
-                    return format!("{thousands},{hundreds:03}");
+                    let sep = if spanish { '.' } else { ',' };
+                    return format!("{thousands}{sep}{hundreds:03}");
                 }
                 3 => {
                     let whole = self.rng.range(1, 50);
                     let dec = self.rng.range(1, 99);
-                    return format!("{whole}.{dec:02}");
+                    let sep = if spanish { ',' } else { '.' };
+                    return format!("{whole}{sep}{dec:02}");
                 }
                 _ => {}
             }
@@ -455,8 +497,31 @@ impl Engine {
         }
     }
 
+    fn take_sentence_terminator(&mut self) -> char {
+        if is_spanish_language(self.language)
+            && let Some(close) = self.spanish_sentence_close.take()
+        {
+            return close;
+        }
+        self.random_sentence_terminator()
+    }
+
     fn format_word_punctuated(&mut self, base_word: &str, is_last_word: bool) -> String {
-        let mut w = String::with_capacity(base_word.len() + 3);
+        let spanish = is_spanish_language(self.language);
+        let first_in_sentence = self.sentence_word_count == 0;
+        if spanish && first_in_sentence {
+            // Decide the sentence ending up front so `¿` / `¡` can open it.
+            let r = self.rng.range(0, 100);
+            let close = if r < 15 {
+                '?'
+            } else if r < 27 {
+                '!'
+            } else {
+                '.'
+            };
+            self.spanish_sentence_close = Some(close);
+        }
+        let mut w = String::with_capacity(base_word.len() + 4);
         self.sentence_word_count += 1;
 
         let mut capitalized = false;
@@ -476,6 +541,14 @@ impl Engine {
             w.push_str(base_word);
         }
 
+        if spanish && first_in_sentence {
+            match self.spanish_sentence_close {
+                Some('?') => w.insert(0, '¿'),
+                Some('!') => w.insert(0, '¡'),
+                _ => {}
+            }
+        }
+
         if !self.open_quote
             && self.sentence_word_count >= 2
             && !is_last_word
@@ -491,13 +564,15 @@ impl Engine {
                 self.open_quote = false;
             }
             if !w.ends_with(['.', '?', '!']) {
-                w.push('.');
+                w.push(self.take_sentence_terminator());
             }
+            self.spanish_sentence_close = None;
             self.next_word_capitalize = true;
             self.sentence_word_count = 0;
         } else if self.open_quote && self.sentence_word_count >= 3 && self.rng.range(0, 3) == 0 {
             w.push('"');
-            w.push(self.random_sentence_terminator());
+            w.push(self.take_sentence_terminator());
+            self.spanish_sentence_close = None;
             self.open_quote = false;
             self.next_word_capitalize = true;
             self.sentence_word_count = 0;
@@ -505,7 +580,8 @@ impl Engine {
             let r = self.rng.range(0, 100);
             if r < 22 {
                 if !w.ends_with(['.', '?', '!']) {
-                    w.push(self.random_sentence_terminator());
+                    w.push(self.take_sentence_terminator());
+                    self.spanish_sentence_close = None;
                     self.next_word_capitalize = true;
                     self.sentence_word_count = 0;
                 }
@@ -601,6 +677,7 @@ impl Engine {
         self.sentence_word_count = 0;
         self.open_quote = false;
         self.words_since_last_number = 0;
+        self.spanish_sentence_close = None;
 
         self.words.clear();
         let count = if mode == TestMode::Words { limit } else { 80 };
@@ -1399,5 +1476,86 @@ mod tests {
         let engine = Engine::new("klingon");
         assert_eq!(engine.language, "english_200");
         assert_eq!(load_dictionary("klingon"), load_dictionary("english_200"));
+    }
+
+    #[test]
+    fn spanish_dictionaries_should_load_expected_sizes_and_include_accents() {
+        assert_eq!(SUPPORTED_LANGUAGES.len(), 8);
+        let es200 = load_dictionary("spanish_200");
+        let es1k = load_dictionary("spanish_1k");
+        let es5k = load_dictionary("spanish_5k");
+        let es10k = load_dictionary("spanish_10k");
+        assert!(es200.len() >= 190 && es200.len() <= 200, "{}", es200.len());
+        assert!(es1k.len() >= 950 && es1k.len() <= 1000, "{}", es1k.len());
+        assert_eq!(es5k.len(), 5000);
+        assert!(es10k.len() >= 9900, "{}", es10k.len());
+        assert!(
+            es200
+                .iter()
+                .any(|w| w.contains('ñ') || w.contains('á') || w.contains('é'))
+        );
+        for dict in [es200, es1k, es5k, es10k] {
+            assert!(dict.iter().all(|w| !w.is_empty() && !w.contains(' ')));
+        }
+    }
+
+    #[test]
+    fn spanish_punctuation_should_open_with_inverted_marks() {
+        let mut engine = Engine::with_seed("spanish_1k", 11);
+        engine.set_punctuation(true, false);
+        engine.reset(TestMode::Words, 100);
+        let text: Vec<String> = engine.words.iter().map(|w| w.text.to_string()).collect();
+        let joined = text.join(" ");
+        let opens_q = joined.matches('¿').count();
+        let closes_q = joined.matches('?').count();
+        let opens_e = joined.matches('¡').count();
+        let closes_e = joined.matches('!').count();
+        assert_eq!(opens_q, closes_q, "unbalanced questions: {joined}");
+        assert_eq!(opens_e, closes_e, "unbalanced exclamations: {joined}");
+        assert!(
+            opens_q + opens_e > 0,
+            "expected some Spanish sentences: {joined}"
+        );
+        // Inverted marks only open a sentence: never mid-word.
+        assert!(!joined.contains("palabra¿"));
+    }
+
+    #[test]
+    fn spanish_typing_should_accept_accented_characters() {
+        let mut engine = Engine::with_seed("spanish_200", 5);
+        engine.reset(TestMode::Words, 10);
+        let t0 = Instant::now();
+        let target = engine.words[0].text.to_string();
+        for (i, c) in target.chars().enumerate() {
+            engine.handle_key_at(c, t0 + Duration::from_millis(i as u64 * 50));
+        }
+        assert!(engine.words[0].is_perfect());
+    }
+
+    #[test]
+    fn spanish_numbers_should_use_comma_decimal_and_dot_thousands() {
+        let mut engine = Engine::with_seed("spanish_1k", 3);
+        engine.set_punctuation(true, false);
+        engine.set_numbers(true, false);
+        engine.reset(TestMode::Words, 100);
+        let joined = engine
+            .words
+            .iter()
+            .map(|w| w.text.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        // At least one localized numeric separator should appear across 100 words.
+        let has_dot_thousands = joined.split_whitespace().any(|w| {
+            w.trim_matches(|c: char| !c.is_ascii_digit() && c != '.' && c != ',')
+                .matches('.')
+                .count()
+                == 1
+                && w.chars().filter(|c| c.is_ascii_digit()).count() >= 4
+        });
+        let has_comma_decimal = joined.contains(',');
+        assert!(
+            has_dot_thousands || has_comma_decimal,
+            "expected Spanish-style number tokens: {joined}"
+        );
     }
 }

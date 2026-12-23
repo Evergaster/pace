@@ -4,6 +4,7 @@ use rune::{
 
 use crate::engine::EngineState;
 use crate::fonts;
+use crate::i18n;
 use crate::icons;
 use crate::motion::{
     self, MODAL_SPRINGS, SONNER_EASE, STATUS_SPRINGS, TOAST_MORPH_SECS, TOAST_SPRINGS,
@@ -35,7 +36,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                 .items_start()
                 .child(el().w(5.0).h(5.0).radius(2.5).mt(6.0).fill(theme.accent))
                 .child(
-                    text(item)
+                    text(i18n::tf(&item))
                         .grow(1.0)
                         .min_w(0.0)
                         .wrap()
@@ -73,7 +74,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                         .gap(10.0)
                         .items_center()
                         .child(
-                            text("What's new")
+                            text(i18n::t("What's new"))
                                 .font(fonts::style(font, 15.0, 600.0).lh(20.0))
                                 .color(theme.text),
                         )
@@ -96,7 +97,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                         .radius(13.0)
                         .center()
                         .role("button")
-                        .label_static("Close what's new")
+                        .label_static(i18n::t("Close what's new"))
                         .cursor(Cursor::Pointer)
                         .fill(Color::TRANSPARENT)
                         .hover_fill(theme.card_hover_bg)
@@ -125,7 +126,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                         .items_center()
                         .child(motion::toggle_switch(
                             "changelog-toggle",
-                            "Show changelog after updates",
+                            i18n::t("Show changelog after updates"),
                             show_after,
                             ToggleColors {
                                 track_on: theme.accent,
@@ -139,7 +140,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                             },
                         ))
                         .child(
-                            text("Show after updates")
+                            text(i18n::t("Show after updates"))
                                 .font(fonts::style(font, 11.5, 500.0))
                                 .color(theme.text_muted),
                         ),
@@ -155,7 +156,7 @@ pub(super) fn changelog_modal(s: &AppState, theme: &Theme) -> El {
                         .hover_fill(theme.accent.alpha(0.88))
                         .transition(Transition::none())
                         .child(
-                            text("Got it")
+                            text(i18n::t("Got it"))
                                 .font(fonts::style(font, 12.0, 600.0))
                                 .color(theme.accent_fg)
                                 .nowrap(),
@@ -320,9 +321,12 @@ pub(super) fn feedback_toast(s: &AppState, toast: &crate::ToastState, theme: &Th
         state_key,
         false,
         toast_ring_color(toast.kind, theme),
-        Some(("Dismiss notification", |s: &mut AppState, _tx: &mut Tx| {
-            s.dismiss_toast();
-        })),
+        Some((
+            i18n::t("Dismiss notification"),
+            |s: &mut AppState, _tx: &mut Tx| {
+                s.dismiss_toast();
+            },
+        )),
         inner,
         theme,
     )
@@ -337,23 +341,23 @@ pub(super) fn update_check_toast(s: &AppState, theme: &Theme) -> El {
             "pill-state-checking",
             Some(motion::spinner(
                 "update-check-spinner",
-                "Checking for updates",
+                i18n::t("Checking for updates"),
                 14.0,
                 theme.accent,
             )),
-            "Checking for updates...".to_owned(),
+            i18n::t("Checking for updates...").to_owned(),
             theme.text,
         ),
         UpdateStatus::UpToDate => (
             "pill-state-uptodate",
             None,
-            format!("Up to date · v{}", crate::updater::CURRENT_VERSION),
+            i18n::tf("Up to date · v{}").replace("{}", crate::updater::CURRENT_VERSION),
             theme.text,
         ),
         UpdateStatus::Unavailable(_) => (
             "pill-state-check-failed",
             None,
-            "Update check failed".to_owned(),
+            i18n::t("Update check failed").to_owned(),
             theme.error,
         ),
         UpdateStatus::Idle | UpdateStatus::Available(_) => {
@@ -377,7 +381,7 @@ pub(super) fn update_check_toast(s: &AppState, theme: &Theme) -> El {
         false,
         theme.text.alpha(0.12),
         Some((
-            "Dismiss update notification",
+            i18n::t("Dismiss update notification"),
             AppState::dismiss_update_popup,
         )),
         inner,
@@ -397,27 +401,31 @@ pub(super) fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, the
     let (state_key, heading, label_color) = match install_state {
         UpdateInstallState::Idle => (
             "pill-state-available",
-            format!("v{} available", info.version),
+            i18n::tf("v{} available").replace("{}", &info.version),
             theme.text,
         ),
         UpdateInstallState::Updating => (
             "pill-state-updating",
-            format!("Updating to v{}...", info.version),
+            i18n::tf("Updating to v{}...").replace("{}", &info.version),
             theme.text,
         ),
-        UpdateInstallState::Ready { version, .. } => {
-            ("pill-state-ready", format!("v{version} ready"), theme.text)
-        }
-        UpdateInstallState::Failed(_) => {
-            ("pill-state-failed", "Update failed".to_owned(), theme.error)
-        }
+        UpdateInstallState::Ready { version, .. } => (
+            "pill-state-ready",
+            i18n::tf("v{version} ready").replace("{version}", version),
+            theme.text,
+        ),
+        UpdateInstallState::Failed(_) => (
+            "pill-state-failed",
+            i18n::t("Update failed").to_owned(),
+            theme.error,
+        ),
     };
 
     let mut inner = row().gap(8.0).items_center();
     if is_updating {
         inner = inner.child(motion::spinner(
             "update-toast-spinner",
-            "Installing update",
+            i18n::t("Installing update"),
             14.0,
             theme.accent,
         ));
@@ -432,11 +440,11 @@ pub(super) fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, the
     let mut content = row().gap(10.0).items_center().child(inner);
     if !is_updating {
         let action_label = if is_ready {
-            "Restart"
+            i18n::t("Restart")
         } else if is_failed {
-            "Retry"
+            i18n::t("Retry")
         } else {
-            "Update"
+            i18n::t("Update")
         };
         let action_btn = tactile(
             row()
@@ -480,7 +488,7 @@ pub(super) fn update_toast(s: &AppState, info: &crate::updater::ReleaseInfo, the
     }
 
     let dismiss = (!is_updating).then_some((
-        "Dismiss update notification",
+        i18n::t("Dismiss update notification"),
         AppState::dismiss_update_popup as fn(&mut AppState, &mut Tx),
     ));
     pill_shell(

@@ -4,6 +4,7 @@ mod config;
 mod engine;
 mod fonts;
 mod heatmap;
+mod i18n;
 mod icons;
 mod justify;
 mod motion;
@@ -220,6 +221,7 @@ impl AppState {
     }
 
     pub fn from_config(mut config: Config) -> Self {
+        i18n::set_ui_language(i18n::resolve_language(&config.ui_language));
         let headless = is_headless_invocation();
         let mut changelog_open = false;
         if !headless {
@@ -586,7 +588,11 @@ impl AppState {
                     eprintln!("pace: {err}");
                     self.last_result_is_pb = false;
                     self.last_result_pb_ref = 0.0;
-                    self.set_toast(format!("Result not saved: {err}"), ToastKind::Error, tx);
+                    self.set_toast(
+                        i18n::tf("Result not saved: {err}").replace("{err}", &err),
+                        ToastKind::Error,
+                        tx,
+                    );
                 }
             }
         }
@@ -820,7 +826,11 @@ impl AppState {
         self.engine.reset(self.config.mode, limit);
         self.refresh_layout();
 
-        self.set_toast("Settings reset to defaults".to_owned(), ToastKind::Info, tx);
+        self.set_toast(
+            i18n::t("Settings reset to defaults").to_owned(),
+            ToastKind::Info,
+            tx,
+        );
     }
 
     pub fn set_history_filter(&mut self, mode: &'static str, tx: &mut Tx) {
@@ -839,10 +849,15 @@ impl AppState {
     pub fn export_csv(&mut self, tx: &mut Tx) {
         let (msg, kind) = match self.stats.export_csv() {
             Ok((path, count)) => (
-                format!("✓ Exported {count} tests to {}", path.display()),
+                i18n::tf("✓ Exported {count} tests to {}")
+                    .replace("{count}", &count.to_string())
+                    .replace("{}", &path.display().to_string()),
                 ToastKind::Info,
             ),
-            Err(err) => (format!("Failed to export CSV: {err}"), ToastKind::Error),
+            Err(err) => (
+                i18n::tf("Failed to export CSV: {err}").replace("{err}", &err),
+                ToastKind::Error,
+            ),
         };
         self.set_toast(msg, kind, tx);
         tx.instant();
@@ -863,7 +878,7 @@ impl AppState {
                     if let Some(err) = self.refresh_stats_snapshot() {
                         self.set_toast(err, ToastKind::Error, tx);
                     } else {
-                        self.set_toast("History cleared".to_owned(), ToastKind::Info, tx);
+                        self.set_toast(i18n::t("History cleared").to_owned(), ToastKind::Info, tx);
                     }
                 }
                 Err(err) => {
@@ -952,6 +967,21 @@ impl AppState {
         self.config.language = self.engine.language.to_owned();
         self.save_config();
         self.apply_config_reset(tx);
+    }
+
+    pub fn set_ui_language(&mut self, code: &str, tx: &mut Tx) {
+        let code = match code {
+            "en" | "es" => code,
+            _ => "auto",
+        };
+        if self.config.ui_language == code {
+            return;
+        }
+        self.config.ui_language = code.to_owned();
+        i18n::set_ui_language(i18n::resolve_language(code));
+        self.commands = build_commands(&self.system_fonts);
+        self.save_config();
+        tx.instant();
     }
 
     pub fn set_difficulty(&mut self, difficulty: Difficulty, tx: &mut Tx) {
@@ -1221,7 +1251,11 @@ fn poll(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         .and_then(|mut slot| slot.take());
     if let Some(state) = install_update {
         if let updater::UpdateInstallState::Failed(ref err) = state {
-            s.set_toast(format!("Update failed: {err}"), ToastKind::Error, tx);
+            s.set_toast(
+                i18n::tf("Update failed: {err}").replace("{err}", &err.to_string()),
+                ToastKind::Error,
+                tx,
+            );
         }
         s.updater.install_state = state;
         tx.animated();

@@ -7,6 +7,7 @@ use super::TITLEBAR_HEIGHT;
 use crate::AppState;
 use crate::fonts;
 use crate::heatmap::heatmap_view;
+use crate::i18n;
 use crate::icons;
 use crate::motion::tactile;
 use crate::stats::format_local_short;
@@ -38,12 +39,12 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         "{} {}",
         ov.current_streak_days,
         if ov.current_streak_days == 1 {
-            "day"
+            i18n::t("day")
         } else {
-            "days"
+            i18n::t("days")
         }
     );
-    let streak_sub = format!("best {}", ov.best_streak_days);
+    let streak_sub = i18n::tf("best {}").replace("{}", &ov.best_streak_days.to_string());
 
     let nav_bar = row()
         .key("stats-nav")
@@ -72,7 +73,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .group_color(theme.text),
                     )
                     .child(
-                        text("back (esc)")
+                        text(i18n::t("back (esc)"))
                             .font(fonts::style(font, 12.0, 500.0))
                             .color(theme.text_subtle)
                             .group_color(theme.text)
@@ -82,7 +83,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             .on_press(|s: &mut AppState, tx: &mut Tx| s.close_stats(tx)),
         )
         .child(
-            text("stats")
+            text(i18n::t("stats"))
                 .font(fonts::style(font, 16.0, 700.0))
                 .color(theme.text),
         )
@@ -103,7 +104,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .hover(theme.sub_surface)
                             .cursor(Cursor::Pointer)
                             .child(
-                                text("export csv")
+                                text(i18n::t("export csv"))
                                     .font(fonts::style(font, 12.0, 500.0))
                                     .color(theme.text)
                                     .nowrap(),
@@ -136,9 +137,9 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                             .cursor(Cursor::Pointer)
                             .child(
                                 text(if s.clear_confirming {
-                                    "confirm clear?"
+                                    i18n::t("confirm clear?")
                                 } else {
-                                    "clear"
+                                    i18n::t("clear")
                                 })
                                 .font(fonts::style(font, 12.0, 500.0))
                                 .color(theme.error)
@@ -159,7 +160,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .fill(theme.surface.alpha(0.32))
         .items_center()
         .child(vital_col(
-            "best wpm",
+            i18n::t("best wpm"),
             &(ov.best_wpm.round() as i32).to_string(),
             None,
             theme.accent,
@@ -168,7 +169,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ))
         .child(v_sep())
         .child(vital_col(
-            "tests",
+            i18n::t("tests"),
             &ov.total_tests.to_string(),
             None,
             theme.text,
@@ -177,7 +178,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ))
         .child(v_sep())
         .child(vital_col(
-            "time typing",
+            i18n::t("time typing"),
             &time_str,
             None,
             theme.text,
@@ -186,7 +187,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ))
         .child(v_sep())
         .child(vital_col(
-            "words typed",
+            i18n::t("words typed"),
             &words_str,
             None,
             theme.text,
@@ -195,7 +196,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ))
         .child(v_sep())
         .child(vital_col(
-            "streak",
+            i18n::t("streak"),
             &streak_str,
             Some(&streak_sub),
             theme.text,
@@ -287,12 +288,12 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             )
             .child(r)
     };
-    let mut pb_scope_parts = vec![s.config.language.replace('_', " ")];
+    let mut pb_scope_parts = vec![crate::engine::format_language_label(&s.config.language)];
     if s.config.punctuation {
-        pb_scope_parts.push("punc".to_owned());
+        pb_scope_parts.push(i18n::t("punc").to_owned());
     }
     if s.config.numbers {
-        pb_scope_parts.push("num".to_owned());
+        pb_scope_parts.push(i18n::t("num").to_owned());
     }
     let pb_scope_label = pb_scope_parts.join(" · ");
     let pb_section = col()
@@ -304,7 +305,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .justify_between()
                 .items_center()
                 .child(
-                    text("personal bests")
+                    text(i18n::t("personal bests"))
                         .font(fonts::style(font, 11.5, 600.0))
                         .color(theme.text_subtle),
                 )
@@ -318,36 +319,36 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             row()
                 .w_full()
                 .gap(12.0)
-                .child(pb_group("words", words_pbs))
-                .child(pb_group("time", time_pbs)),
+                .child(pb_group(i18n::t("words"), words_pbs))
+                .child(pb_group(i18n::t("time"), time_pbs)),
         );
 
     let mom = snap.momentum;
     let mom_rows: Vec<(&str, String, String, String, Option<bool>)> = if mom.total_completed > 0 {
         vec![
             (
-                "wpm",
+                i18n::t("wpm"),
                 format!("{}", mom.best_wpm.round() as i32),
                 format!("{:.1}", mom.avg_wpm),
                 format!("{:.1}", mom.recent_wpm),
                 Some(mom.recent_wpm >= mom.avg_wpm),
             ),
             (
-                "raw",
+                i18n::t("raw"),
                 format!("{}", mom.best_raw.round() as i32),
                 format!("{:.1}", mom.avg_raw),
                 format!("{:.1}", mom.recent_raw),
                 Some(mom.recent_raw >= mom.avg_raw),
             ),
             (
-                "accuracy",
+                i18n::t("accuracy"),
                 format!("{:.1}%", mom.best_acc),
                 format!("{:.1}%", mom.avg_acc),
                 format!("{:.1}%", mom.recent_acc),
                 Some(mom.recent_acc >= mom.avg_acc),
             ),
             (
-                "consistency",
+                i18n::t("consistency"),
                 format!("{:.0}%", mom.best_con),
                 format!("{:.0}%", mom.avg_con),
                 format!("{:.0}%", mom.recent_con),
@@ -356,10 +357,22 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         ]
     } else {
         vec![
-            ("wpm", "—".into(), "—".into(), "—".into(), None),
-            ("raw", "—".into(), "—".into(), "—".into(), None),
-            ("accuracy", "—".into(), "—".into(), "—".into(), None),
-            ("consistency", "—".into(), "—".into(), "—".into(), None),
+            (i18n::t("wpm"), "—".into(), "—".into(), "—".into(), None),
+            (i18n::t("raw"), "—".into(), "—".into(), "—".into(), None),
+            (
+                i18n::t("accuracy"),
+                "—".into(),
+                "—".into(),
+                "—".into(),
+                None,
+            ),
+            (
+                i18n::t("consistency"),
+                "—".into(),
+                "—".into(),
+                "—".into(),
+                None,
+            ),
         ]
     };
 
@@ -374,12 +387,12 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .justify_between()
                 .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.06))
                 .child(
-                    text("momentum")
+                    text(i18n::t("momentum"))
                         .font(fonts::style(font, 13.0, 600.0))
                         .color(theme.text_subtle),
                 )
                 .child(
-                    text("peak vs lifetime vs last 10")
+                    text(i18n::t("peak vs lifetime vs last 10"))
                         .font(fonts::style(font, 11.0, 400.0))
                         .color(theme.text_subtle.alpha(0.65)),
                 ),
@@ -392,28 +405,28 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.05))
                 .child(
                     el().grow(1.0).child(
-                        text("metric")
+                        text(i18n::t("metric"))
                             .font(fonts::style(font, 11.0, 500.0))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
                 )
                 .child(
                     el().w(120.0).justify_end().child(
-                        text("peak")
+                        text(i18n::t("peak"))
                             .font(fonts::style(font, 11.0, 500.0))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
                 )
                 .child(
                     el().w(120.0).justify_end().child(
-                        text("lifetime")
+                        text(i18n::t("lifetime"))
                             .font(fonts::style(font, 11.0, 500.0))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
                 )
                 .child(
                     el().w(130.0).justify_end().child(
-                        text("last 10")
+                        text(i18n::t("last 10"))
                             .font(fonts::style(font, 11.0, 500.0))
                             .color(theme.text_subtle.alpha(0.75)),
                     ),
@@ -508,7 +521,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     })
                     .cursor(Cursor::Pointer)
                     .child(
-                        text(mode)
+                        text(i18n::tf(mode))
                             .font(fonts::style(font, 11.5, if active { 700.0 } else { 500.0 }))
                             .color(if active {
                                 theme.accent_fg
@@ -540,7 +553,7 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         .gap(10.0)
                         .items_center()
                         .child(
-                            text("history")
+                            text(i18n::t("history"))
                                 .font(fonts::style(font, 13.0, 600.0))
                                 .color(theme.text_subtle),
                         )
@@ -559,19 +572,37 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 .py(8.0)
                 .gap(12.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], Color::WHITE.alpha(0.05))
-                .child(hist_hdr("date", 148.0, false, font, theme))
-                .child(hist_hdr("mode", 104.0, false, font, theme))
-                .child(hist_hdr("wpm", 68.0, true, font, theme))
-                .child(hist_hdr("raw", 64.0, true, font, theme))
-                .child(hist_hdr("acc", 68.0, true, font, theme))
-                .child(hist_hdr("con", 68.0, true, font, theme))
-                .child(hist_hdr("chars", 150.0, true, font, theme)),
+                .child(hist_hdr(
+                    i18n::tf("date").as_str(),
+                    148.0,
+                    false,
+                    font,
+                    theme,
+                ))
+                .child(hist_hdr(
+                    i18n::tf("mode").as_str(),
+                    104.0,
+                    false,
+                    font,
+                    theme,
+                ))
+                .child(hist_hdr(i18n::t("wpm"), 68.0, true, font, theme))
+                .child(hist_hdr(i18n::tf("raw").as_str(), 64.0, true, font, theme))
+                .child(hist_hdr(i18n::tf("acc").as_str(), 68.0, true, font, theme))
+                .child(hist_hdr(i18n::tf("con").as_str(), 68.0, true, font, theme))
+                .child(hist_hdr(
+                    i18n::tf("chars").as_str(),
+                    150.0,
+                    true,
+                    font,
+                    theme,
+                )),
         );
 
     if snap.history.is_empty() {
         hist_section = hist_section.child(
             el().w_full().py(28.0).center().child(
-                text("no tests recorded yet")
+                text(i18n::t("no tests recorded yet"))
                     .font(fonts::style(font, 13.0, 500.0))
                     .color(theme.text_subtle),
             ),
@@ -579,9 +610,9 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     } else {
         for (idx, item) in snap.history.iter().enumerate() {
             let mode_str = if item.mode == "words" {
-                format!("words {}", item.mode_limit)
+                format!("{} {}", i18n::t("words"), item.mode_limit)
             } else {
-                format!("time {}s", item.mode_limit)
+                format!("{} {}s", i18n::t("time"), item.mode_limit)
             };
             let chars_str = format!(
                 "{}/{}/{}/{}",
@@ -666,11 +697,9 @@ pub(super) fn stats_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
             );
         }
         if snap.total_filtered > s.history_limit as i32 {
-            let label = format!(
-                "load more ({} of {})",
-                snap.history.len(),
-                snap.total_filtered
-            );
+            let label = i18n::tf("load more ({} of {})")
+                .replace("{}", &snap.history.len().to_string())
+                .replace("{}", &snap.total_filtered.to_string());
             hist_section = hist_section.child(
                 el().key("stats-load-more-wrap")
                     .w_full()

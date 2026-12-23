@@ -409,7 +409,7 @@ impl AudioShared {
         }
         if !self.stream_ready.load(Ordering::Acquire) || self.stream_failed.load(Ordering::Acquire)
         {
-            return Some("Audio output unavailable".to_owned());
+            return Some(crate::i18n::t("Audio output unavailable").to_owned());
         }
         None
     }
@@ -447,10 +447,10 @@ fn open_output_stream(shared: Arc<AudioShared>) -> Result<(Stream, Arc<Mutex<Mix
     let host = cpal::default_host();
     let device = host
         .default_output_device()
-        .ok_or_else(|| "No audio output device available".to_owned())?;
-    let supported = device
-        .default_output_config()
-        .map_err(|e| format!("Audio output config unavailable: {e}"))?;
+        .ok_or_else(|| crate::i18n::t("No audio output device available").to_owned())?;
+    let supported = device.default_output_config().map_err(|e| {
+        crate::i18n::tf("Audio output config unavailable: {e}").replace("{e}", &e.to_string())
+    })?;
     let sample_format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let channels = config.channels as usize;
@@ -459,8 +459,10 @@ fn open_output_stream(shared: Arc<AudioShared>) -> Result<(Stream, Arc<Mutex<Mix
     let mixer = Arc::new(Mutex::new(Mixer::new(out_rate)));
     let cb_mixer = Arc::clone(&mixer);
     let err_shared = Arc::clone(&shared);
-    let err_fn = move |err| {
-        err_shared.set_error(format!("Audio stream error: {err}"));
+    let err_fn = move |err: cpal::Error| {
+        err_shared.set_error(
+            crate::i18n::tf("Audio stream error: {err}").replace("{err}", &err.to_string()),
+        );
         err_shared.wake();
     };
 
@@ -501,13 +503,20 @@ fn open_output_stream(shared: Arc<AudioShared>) -> Result<(Stream, Arc<Mutex<Mix
             err_fn,
             None,
         ),
-        other => return Err(format!("Unsupported audio sample format: {other:?}")),
+        other => {
+            return Err(
+                crate::i18n::tf("Unsupported audio sample format: {other:?}")
+                    .replace("{other:?}", &format!("{other:?}")),
+            );
+        }
     }
-    .map_err(|e| format!("Failed to open audio stream: {e}"))?;
+    .map_err(|e| {
+        crate::i18n::tf("Failed to open audio stream: {e}").replace("{e}", &e.to_string())
+    })?;
 
-    stream
-        .play()
-        .map_err(|e| format!("Failed to start audio stream: {e}"))?;
+    stream.play().map_err(|e| {
+        crate::i18n::tf("Failed to start audio stream: {e}").replace("{e}", &e.to_string())
+    })?;
     Ok((stream, mixer))
 }
 
@@ -752,18 +761,18 @@ mod tests {
         shared.reopening.store(true, Ordering::Release);
         assert_eq!(shared.status_message("nk_creams"), None);
 
-        shared.set_error("No audio output device available".to_owned());
+        shared.set_error(crate::i18n::t("No audio output device available").to_owned());
         shared.reopening.store(false, Ordering::Release);
         assert_eq!(
             shared.status_message("nk_creams").as_deref(),
-            Some("No audio output device available")
+            Some(crate::i18n::t("No audio output device available"))
         );
 
         // Retry after failure keeps reporting the failure until recovery succeeds.
         shared.reopening.store(true, Ordering::Release);
         assert_eq!(
             shared.status_message("nk_creams").as_deref(),
-            Some("No audio output device available")
+            Some(crate::i18n::t("No audio output device available"))
         );
 
         // Disabling sound hides audio errors immediately.

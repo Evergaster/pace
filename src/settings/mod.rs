@@ -13,6 +13,7 @@ use self::dropdown::{build_dropdown_menu, dropdown_trigger};
 use self::tabs::{TabViewCtx, build_tab_groups};
 use self::widgets::{category_label, mono, nav_item, ring_in, settings_pal};
 use crate::AppState;
+use crate::i18n;
 use crate::icons;
 use crate::motion::tactile;
 use crate::theme::Theme;
@@ -34,14 +35,14 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
 
     let search_input = text_input(&s.settings_ui.query, mono(&sp, 12.0, 400.0).lh(16.0))
         .key("settings-query")
-        .label("Search settings")
+        .label(i18n::t("Search settings"))
         .single_line()
         .grow(1.0)
         .shrink()
         .min_w(0.0)
         .color(sp.ink)
         .caret_color(sp.accent)
-        .placeholder("Search", sp.muted.alpha(0.65))
+        .placeholder(i18n::t("Search"), sp.muted.alpha(0.65))
         .on_edit(|s: &mut AppState| &mut s.settings_ui.query)
         .on_input_key(
             |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| match ev.key {
@@ -88,7 +89,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                 .radius(4.0)
                 .center()
                 .role("button")
-                .label_static("Clear search")
+                .label_static(i18n::t("Clear search"))
                 .hover(sp.layer3)
                 .cursor(Cursor::Pointer)
                 .child(
@@ -120,7 +121,7 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     .group_color(sp.ink),
             )
             .child(
-                text("Back to app")
+                text(i18n::t("Back to app"))
                     .font(mono(&sp, 12.0, 500.0).lh(16.0))
                     .color(sp.muted)
                     .group_color(sp.ink)
@@ -133,39 +134,32 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
 
     let (page_title, page_sub) = if is_searching {
         (
-            "Search",
-            format!(
-                "Filtering settings for \"{}\"",
-                s.settings_ui.query.text.trim()
-            ),
+            i18n::t("Search"),
+            i18n::tf("Filtering settings for \"{}\"")
+                .replace("{}", s.settings_ui.query.text.trim()),
         )
     } else {
-        match active_cat {
+        let (title, sub) = match active_cat {
             "appearance" => (
                 "Appearance",
-                "Theme palette, font scale, alignment, and cursor style".to_owned(),
+                "Theme palette, font scale, alignment, and cursor style",
             ),
             "typing" => (
                 "Typing",
-                "Test rules, word lists, modifiers, and fail thresholds".to_owned(),
+                "Test rules, word lists, modifiers, and fail thresholds",
             ),
-            "sound" => (
-                "Sound",
-                "Mechanical key-click packs and audio gain".to_owned(),
-            ),
-            "shortcuts" => (
-                "Shortcuts",
-                "Keyboard controls available anywhere in pace".to_owned(),
-            ),
+            "sound" => ("Sound", "Mechanical key-click packs and audio gain"),
+            "shortcuts" => ("Shortcuts", "Keyboard controls available anywhere in pace"),
             "about" => (
                 "About",
-                "Application version, renderer, and local config details".to_owned(),
+                "Application version, renderer, and local config details",
             ),
             _ => (
                 "Preferences",
-                "Customize preferences, theme, and default behavior".to_owned(),
+                "Customize preferences, theme, and default behavior",
             ),
-        }
+        };
+        (i18n::t(title), i18n::t(sub).to_owned())
     };
 
     let header = row()
@@ -225,9 +219,9 @@ pub fn settings_page(s: &AppState, win_w: f32, system_scale: f32, theme: &Theme)
                     )
                     .child(
                         text(if s.settings_ui.reset_confirming {
-                            "Confirm reset?"
+                            i18n::t("Confirm reset?")
                         } else {
-                            "Reset defaults"
+                            i18n::t("Reset defaults")
                         })
                         .font(mono(&sp, 11.5, 500.0).lh(16.0))
                         .color(if s.settings_ui.reset_confirming {

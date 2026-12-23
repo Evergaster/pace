@@ -8,6 +8,7 @@ use crate::AppState;
 use crate::config::CaretStyle;
 use crate::engine::format_language_label;
 use crate::fonts;
+use crate::i18n;
 use crate::icons;
 use crate::motion::{self, ToggleColors};
 use crate::theme::{Theme, color_luminance, shift_srgb};
@@ -184,9 +185,11 @@ pub(super) fn caret_card(
     const CARD_W: f32 = 114.0;
     const WINDOW_H: f32 = 52.0;
 
-    let typed = "the ";
-    let active = "q";
-    let rest = "uick";
+    let (typed, active, rest) = if i18n::is_spanish() {
+        ("el ", "q", "ue")
+    } else {
+        ("the ", "q", "uick")
+    };
     let full = format!("{typed}{active}{rest}");
     let fs = 11.0_f32;
     let char_w = fs * char_width_ratio;
@@ -262,6 +265,7 @@ pub(super) fn caret_card(
         )
         .child(fade);
 
+    let label = i18n::tf(label);
     let body = col()
         .key("body")
         .w_full()
@@ -269,7 +273,7 @@ pub(super) fn caret_card(
         .child(sketch_box)
         .child(
             row().key("name").w_full().px(6.0).pb(8.0).center().child(
-                text(label.to_owned())
+                text(label.clone())
                     .font(mono(sp, 11.0, if selected { 600.0 } else { 500.0 }))
                     .color(if selected { sp.ink } else { sp.muted })
                     .group_color(sp.ink)
@@ -289,7 +293,7 @@ pub(super) fn caret_card(
         .w(CARD_W)
         .radius(8.0)
         .role("radio")
-        .label(format!("Caret style: {label}"))
+        .label(i18n::tf("Caret style: {label}").replace("{label}", &label))
         .checked(selected)
         .fill(sp.bg)
         .cursor(Cursor::Pointer)
@@ -506,12 +510,12 @@ pub(super) fn stepped_slider(
                 .w_full()
                 .gap(4.0)
                 .child(
-                    text(title.to_owned())
+                    text(i18n::tf(title))
                         .font(mono(sp, 12.5, 500.0))
                         .color(sp.ink),
                 )
                 .child(
-                    text(desc.to_owned())
+                    text(i18n::tf(desc))
                         .font(mono(sp, 11.5, 400.0).lh(17.0))
                         .color(sp.muted)
                         .wrap(),
@@ -541,12 +545,12 @@ pub(super) fn setting_row(
                 .min_w(0.0)
                 .gap(4.0)
                 .child(
-                    text(title.to_owned())
+                    text(i18n::tf(title))
                         .font(mono(sp, 12.5, 500.0).lh(16.0))
                         .color(sp.ink),
                 )
                 .child(
-                    text(desc.to_owned())
+                    text(i18n::tf(desc))
                         .font(mono(sp, 11.5, 400.0).lh(17.0))
                         .color(sp.muted)
                         .wrap(),
@@ -575,12 +579,12 @@ pub(super) fn setting_row_wrap(
                 .w_full()
                 .gap(4.0)
                 .child(
-                    text(title.to_owned())
+                    text(i18n::tf(title))
                         .font(mono(sp, 12.5, 500.0).lh(16.0))
                         .color(sp.ink),
                 )
                 .child(
-                    text(desc.to_owned())
+                    text(i18n::tf(desc))
                         .font(mono(sp, 11.5, 400.0).lh(17.0))
                         .color(sp.muted)
                         .wrap(),
@@ -616,7 +620,7 @@ pub(super) fn section_group(key: &'static str, label: &str, sp: &SettingsPal, ro
         .child_exit(Transition::none())
         .child_exit_motion(Anim::INSTANT)
         .child(
-            text(label.to_owned())
+            text(i18n::tf(label))
                 .font(mono(sp, 12.5, 500.0).lh(16.0))
                 .color(sp.ink),
         )
@@ -650,7 +654,7 @@ pub(super) fn nav_item(
         .cursor(Cursor::Pointer)
         .child(icon(ic, 15.0).color(ink).group_color(sp.ink))
         .child(
-            text(label.to_owned())
+            text(i18n::tf(label))
                 .font(mono(sp, 12.0, if active { 500.0 } else { 400.0 }).lh(16.0))
                 .color(ink)
                 .group_color(sp.ink)
@@ -666,7 +670,7 @@ pub(super) fn ui_scale_label(percent: u32, system_scale: f32) -> String {
         } else {
             100
         };
-        format!("Auto ({sys_pct}%)")
+        format!("{} ({sys_pct}%)", i18n::t("Auto"))
     } else {
         format!("{percent}%")
     }
@@ -680,7 +684,7 @@ pub(super) fn shortcut_row(key_id: &'static str, keys: &str, desc: &str, sp: &Se
         .justify_between()
         .gap(16.0)
         .child(
-            text(desc.to_owned())
+            text(i18n::tf(desc))
                 .font(mono(sp, 12.0, 400.0).lh(16.0))
                 .color(sp.ink),
         )
@@ -708,7 +712,7 @@ pub(super) fn nearest_stop<const N: usize>(val: u32, stops: [u32; N]) -> usize {
 }
 
 pub(super) fn font_size_meta(px: u32) -> (&'static str, &'static str) {
-    match px {
+    let (label, desc) = match px {
         26 => (
             "Compact",
             "Fits more words per line across smaller screens.",
@@ -723,11 +727,12 @@ pub(super) fn font_size_meta(px: u32) -> (&'static str, &'static str) {
         ),
         42 => ("Extra large", "High-visibility text for wide displays."),
         _ => ("Focus", "Maximum scale for single-line immersion."),
-    }
+    };
+    (i18n::t(label), i18n::t(desc))
 }
 
 pub(super) fn volume_meta(pct: u32) -> (&'static str, &'static str) {
-    match pct {
+    let (label, desc) = match pct {
         0 => (
             "Muted",
             "Silence keystroke feedback while keeping pack selected.",
@@ -736,16 +741,18 @@ pub(super) fn volume_meta(pct: u32) -> (&'static str, &'static str) {
         50 => ("Medium", "Balanced keystroke feedback at half output gain."),
         75 => ("Loud", "Crisp, forward mechanical switch clicks."),
         _ => ("Full", "Maximum output gain for keystroke audio."),
-    }
+    };
+    (i18n::t(label), i18n::t(desc))
 }
 
 pub(super) fn category_label(id: &str) -> &'static str {
-    match id {
+    let label = match id {
         "appearance" => "Appearance",
         "typing" => "Typing",
         "sound" => "Sound",
         "shortcuts" => "Shortcuts",
         "about" => "About",
         _ => "Preferences",
-    }
+    };
+    i18n::t(label)
 }

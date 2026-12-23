@@ -9,6 +9,7 @@ use super::widgets::{
 use crate::config::{CaretStyle, PRESET_FONT_SIZES, TestWidth, TextAlign};
 use crate::engine::{Difficulty, TestMode};
 use crate::fonts;
+use crate::i18n;
 use crate::theme::Theme;
 
 pub(super) struct TabViewCtx<'a> {
@@ -139,10 +140,10 @@ impl<'a> TabViewCtx<'a> {
 
     pub(super) fn align_row(&self) -> El {
         let lbl = match self.s.config.text_align {
-            TextAlign::Left => "Left",
-            TextAlign::Center => "Center",
-            TextAlign::Right => "Right",
-            TextAlign::Justify => "Justify",
+            TextAlign::Left => i18n::t("Left"),
+            TextAlign::Center => i18n::t("Center"),
+            TextAlign::Right => i18n::t("Right"),
+            TextAlign::Justify => i18n::t("Justify"),
         };
         setting_row(
             "row-text-align",
@@ -162,9 +163,9 @@ impl<'a> TabViewCtx<'a> {
 
     pub(super) fn width_row(&self) -> El {
         let lbl = match self.s.config.test_width {
-            TestWidth::Normal => "Normal (960px)",
-            TestWidth::Wide => "Wide (1250px)",
-            TestWidth::Max => "Max (1600px)",
+            TestWidth::Normal => i18n::t("Normal (960px)"),
+            TestWidth::Wide => i18n::t("Wide (1250px)"),
+            TestWidth::Max => i18n::t("Max (1600px)"),
         };
         setting_row(
             "row-test-width",
@@ -301,9 +302,9 @@ impl<'a> TabViewCtx<'a> {
 
     pub(super) fn mode_row(&self) -> El {
         let lbl = if self.s.config.mode == TestMode::Words {
-            "Words"
+            i18n::t("Words")
         } else {
-            "Time"
+            i18n::t("Time")
         };
         setting_row(
             "row-mode",
@@ -316,7 +317,7 @@ impl<'a> TabViewCtx<'a> {
 
     pub(super) fn limit_row(&self) -> El {
         let lbl = if self.s.config.mode == TestMode::Words {
-            format!("{} words", self.s.config.word_limit)
+            format!("{} {}", self.s.config.word_limit, i18n::t("words"))
         } else {
             format!("{}s", self.s.config.time_limit)
         };
@@ -347,6 +348,28 @@ impl<'a> TabViewCtx<'a> {
                 self.dd_open("language"),
                 None,
                 &title_lang(&self.s.config.language),
+                self.sp,
+            ),
+            self.sp,
+        )
+    }
+
+    pub(super) fn ui_language_row(&self) -> El {
+        let lbl = match self.s.config.ui_language.as_str() {
+            "en" => i18n::t("English"),
+            "es" => i18n::t("Español"),
+            _ => i18n::t("Auto"),
+        };
+        setting_row(
+            "row-ui-language",
+            "Interface language",
+            "Follow system locale or pick the language of pace",
+            dropdown_trigger(
+                "dd-ui-language",
+                "ui_language",
+                self.dd_open("ui_language"),
+                None,
+                lbl,
                 self.sp,
             ),
             self.sp,
@@ -413,7 +436,7 @@ impl<'a> TabViewCtx<'a> {
 
     pub(super) fn min_acc_row(&self) -> El {
         let lbl = if self.s.config.min_accuracy == 0 {
-            "Off".to_owned()
+            i18n::t("Off").to_owned()
         } else {
             format!("{}%", self.s.config.min_accuracy)
         };
@@ -435,9 +458,13 @@ impl<'a> TabViewCtx<'a> {
 
     pub(super) fn min_speed_row(&self) -> El {
         let lbl = if self.s.config.min_speed == 0 {
-            "Off".to_owned()
+            i18n::t("Off").to_owned()
         } else {
-            format!("{} WPM", self.s.config.min_speed)
+            format!(
+                "{} {}",
+                self.s.config.min_speed,
+                i18n::t("wpm").to_uppercase()
+            )
         };
         setting_row(
             "row-min-speed",
@@ -457,10 +484,10 @@ impl<'a> TabViewCtx<'a> {
 
     pub(super) fn sound_row(&self) -> El {
         let lbl = match self.s.sound.pack.as_str() {
-            "nk_creams" => "NK Creams",
-            "akko_lavenders" => "Akko Lavenders",
-            "rubber_keys" => "Rubber Keys",
-            _ => "Off",
+            "nk_creams" => i18n::t("NK Creams"),
+            "akko_lavenders" => i18n::t("Akko Lavenders"),
+            "rubber_keys" => i18n::t("Rubber Keys"),
+            _ => i18n::t("Off"),
         };
         setting_row(
             "row-sound",
@@ -493,7 +520,7 @@ impl<'a> TabViewCtx<'a> {
                         .min_w(0.0)
                         .gap(2.0)
                         .child(
-                            text("Audio status")
+                            text(i18n::t("Audio status"))
                                 .font(mono(self.sp, 13.0, 500.0))
                                 .color(self.sp.error),
                         )

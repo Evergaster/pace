@@ -12,12 +12,13 @@ use crate::config::{
 };
 use crate::engine::{Difficulty, SUPPORTED_LANGUAGES, TIME_LIMITS, TestMode, WORD_LIMITS};
 use crate::fonts;
+use crate::i18n;
 use crate::icons;
 use crate::motion::DROPDOWN_SPRINGS;
 use crate::theme::themes;
 
 pub(super) fn dropdown_accessible_name(dd_id: &'static str) -> &'static str {
-    match dd_id {
+    let name = match dd_id {
         "theme" => "Theme",
         "font_family" => "Font family",
         "font_size" => "Font size",
@@ -31,8 +32,10 @@ pub(super) fn dropdown_accessible_name(dd_id: &'static str) -> &'static str {
         "min_acc" => "Minimum accuracy",
         "min_speed" => "Minimum speed",
         "sound" => "Sound pack",
+        "ui_language" => "Interface language",
         _ => dd_id,
-    }
+    };
+    i18n::t(name)
 }
 
 pub(super) fn dropdown_trigger(
@@ -93,7 +96,7 @@ fn dropdown_option(
         left = left.child(p);
     }
     left = left.child(
-        text(label)
+        text(i18n::tf(&label))
             .font(mono_tnum(sp, 12.0, if selected { 500.0 } else { 400.0 }).lh(16.0))
             .color(sp.ink)
             .truncate(),
@@ -234,6 +237,29 @@ pub(super) fn build_dropdown_menu(
                 }
                 ("dd-font-family", "Font family", 268.0, opts)
             }
+            "ui_language" => (
+                "dd-ui-language",
+                "Interface language",
+                188.0,
+                [("auto", "Auto"), ("es", "Español"), ("en", "English")]
+                    .iter()
+                    .map(|&(code, lbl)| {
+                        let active = s.config.ui_language == code;
+                        dropdown_option(
+                            format!("dd-opt-ui-lang-{code}"),
+                            None,
+                            i18n::t(lbl).to_owned(),
+                            active,
+                            sp,
+                            move |s, tx| {
+                                s.set_ui_language(code, tx);
+                                s.close_settings_dropdown();
+                                tx.instant();
+                            },
+                        )
+                    })
+                    .collect(),
+            ),
             "text_align" => (
                 "dd-text-align",
                 "Alignment",
@@ -318,7 +344,7 @@ pub(super) fn build_dropdown_menu(
                             dropdown_option(
                                 format!("dd-opt-w-{l}"),
                                 None,
-                                format!("{l} words"),
+                                format!("{l} {}", i18n::t("words")),
                                 active,
                                 sp,
                                 move |s, tx| {
@@ -431,7 +457,7 @@ pub(super) fn build_dropdown_menu(
                         let lbl = if speed == 0 {
                             "Off".to_owned()
                         } else {
-                            format!("{speed} WPM")
+                            format!("{speed} {}", i18n::t("wpm").to_uppercase())
                         };
                         dropdown_option(
                             format!("dd-opt-speed-{speed}"),
@@ -479,7 +505,7 @@ pub(super) fn build_dropdown_menu(
 
     let mut list = col().w_full().gap(1.0).child(
         el().w_full().px(8.0).pt(5.0).pb(4.0).child(
-            text(heading.to_owned())
+            text(i18n::t(heading))
                 .font(mono(sp, 11.0, 500.0).lh(14.0))
                 .color(sp.muted),
         ),

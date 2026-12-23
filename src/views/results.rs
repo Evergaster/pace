@@ -6,6 +6,7 @@ use crate::AppState;
 use crate::chart::result_chart_view;
 use crate::engine::{TestMode, format_language_label};
 use crate::fonts;
+use crate::i18n;
 use crate::icons;
 use crate::motion::{PB_CROWN_SPRINGS, tactile};
 use crate::theme::Theme;
@@ -34,23 +35,25 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     let err_words = s.engine.error_words();
 
     let lang_label = if s.engine.language == "english_200" {
-        "english".to_owned()
+        i18n::t("english").to_owned()
+    } else if s.engine.language == "spanish_200" {
+        i18n::t("spanish").to_owned()
     } else {
         format_language_label(s.engine.language)
     };
     let mode_line = if s.engine.is_practice {
-        "practice".to_owned()
+        i18n::t("practice").to_owned()
     } else if s.engine.mode == TestMode::Words {
-        format!("words {}", s.engine.mode_limit)
+        format!("{} {}", i18n::t("words"), s.engine.mode_limit)
     } else {
-        format!("time {}", s.engine.mode_limit)
+        format!("{} {}", i18n::t("time"), s.engine.mode_limit)
     };
 
     let mut type_box = col()
         .gap(2.0)
         .items_start()
         .child(
-            text("test type")
+            text(i18n::t("test type"))
                 .font(fonts::style(font, 12.5, 400.0))
                 .color(theme.text_subtle),
         )
@@ -66,14 +69,14 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         );
     if s.engine.punctuation_enabled {
         type_box = type_box.child(
-            text("punctuation")
+            text(i18n::t("punctuation"))
                 .font(fonts::style(font, 15.0, 500.0).lh(20.0))
                 .color(theme.accent),
         );
     }
     if s.engine.numbers_enabled {
         type_box = type_box.child(
-            text("numbers")
+            text(i18n::t("numbers"))
                 .font(fonts::style(font, 15.0, 500.0).lh(20.0))
                 .color(theme.accent),
         );
@@ -96,28 +99,28 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
         .justify_between()
         .child(type_box)
         .child(mt_stat_col(
-            "raw",
+            i18n::t("raw"),
             &raw_wpm.to_string(),
             val_style,
             font,
             theme,
         ))
         .child(mt_stat_col(
-            "characters",
+            i18n::t("characters"),
             &chars_str,
             val_style,
             font,
             theme,
         ))
         .child(mt_stat_col(
-            "consistency",
+            i18n::t("consistency"),
             &format!("{con}%"),
             val_style,
             font,
             theme,
         ))
         .child(mt_stat_col(
-            "time",
+            i18n::t("time"),
             &format_result_time(elapsed),
             val_style,
             font,
@@ -126,9 +129,9 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
 
     let has_errors = !err_words.is_empty();
     let practice_tip = if has_errors {
-        "practice missed words  ·  p"
+        i18n::t("practice missed words  ·  p")
     } else {
-        "no missed words"
+        i18n::t("no missed words")
     };
     let actions = col()
         .key("results-actions")
@@ -143,7 +146,7 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         "btn-next",
                         &icons::CHEVRON_RIGHT,
                         19.0,
-                        "next test  ·  esc",
+                        i18n::t("next test  ·  esc"),
                         false,
                         theme,
                     )
@@ -154,7 +157,7 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         "btn-repeat",
                         &icons::ROTATE_CW,
                         17.0,
-                        "repeat test  ·  enter",
+                        i18n::t("repeat test  ·  enter"),
                         false,
                         theme,
                     )
@@ -180,7 +183,7 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         "btn-stats",
                         &icons::CHART,
                         17.0,
-                        "stats  ·  s",
+                        i18n::t("stats  ·  s"),
                         false,
                         theme,
                     )
@@ -205,7 +208,7 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     };
 
     let mut wpm_header = row().gap(8.0).items_center().child(
-        text("wpm")
+        text(i18n::tf("wpm"))
             .font(fonts::style(font, 17.0, 500.0))
             .color(theme.text_subtle),
     );
@@ -266,7 +269,7 @@ pub(super) fn results_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                                     col()
                                         .gap(2.0)
                                         .child(
-                                            text("acc")
+                                            text(i18n::t("acc"))
                                                 .font(fonts::style(font, 17.0, 500.0))
                                                 .color(theme.text_subtle),
                                         )

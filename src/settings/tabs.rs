@@ -6,6 +6,7 @@ use super::widgets::{
     shortcut_row, theme_dots,
 };
 use crate::AppState;
+use crate::i18n;
 use crate::motion::{self, STATUS_SPRINGS, tactile};
 
 pub(super) fn build_tab_groups(
@@ -45,18 +46,44 @@ fn search_tab(
     let mut appearance_rows = Vec::new();
     if matches_query(
         raw_query,
-        &["caret", "cursor", "style", "block", "line", "underline"],
+        &[
+            "caret",
+            "cursor",
+            "style",
+            "block",
+            "line",
+            "underline",
+            "estilo",
+            "línea",
+            "bloque",
+            "subrayado",
+        ],
     ) {
         appearance_rows.push(ctx.caret_row());
     }
     if matches_query(
         raw_query,
-        &["theme", "color", "palette", "dark", "light", ctx.theme.name],
+        &[
+            "theme",
+            "color",
+            "palette",
+            "dark",
+            "light",
+            "tema",
+            "color",
+            "paleta",
+            ctx.theme.name,
+        ],
     ) {
         appearance_rows.push(ctx.theme_row());
         visible_dropdowns.push("theme");
     }
-    if matches_query(raw_query, &["font", "size", "scale", "text", "zoom"]) {
+    if matches_query(
+        raw_query,
+        &[
+            "font", "size", "scale", "text", "zoom", "fuente", "tamaño", "escala", "texto",
+        ],
+    ) {
         appearance_rows.push(ctx.font_row());
     }
     if matches_query(
@@ -67,6 +94,8 @@ fn search_tab(
             "typeface",
             "mono",
             "system",
+            "tipografía",
+            "fuente",
             &ctx.s.config.font_family,
         ],
     ) {
@@ -75,7 +104,9 @@ fn search_tab(
     }
     if matches_query(
         raw_query,
-        &["ui", "scale", "zoom", "dpi", "display", "auto"],
+        &[
+            "ui", "scale", "zoom", "dpi", "display", "auto", "interfaz", "escala",
+        ],
     ) {
         appearance_rows.push(ctx.ui_scale_row());
         visible_dropdowns.push("ui_scale");
@@ -87,20 +118,32 @@ fn search_tab(
         appearance_rows.push(ctx.align_row());
         visible_dropdowns.push("text_align");
     }
-    if matches_query(raw_query, &["width", "normal", "wide", "max", "layout"]) {
+    if matches_query(
+        raw_query,
+        &["width", "normal", "wide", "max", "layout", "ancho"],
+    ) {
         appearance_rows.push(ctx.width_row());
         visible_dropdowns.push("test_width");
     }
     if matches_query(
         raw_query,
-        &["smooth", "caret", "cursor", "glide", "animation"],
+        &[
+            "smooth",
+            "caret",
+            "cursor",
+            "glide",
+            "animation",
+            "suave",
+            "cursor",
+        ],
     ) {
         appearance_rows.push(ctx.smooth_row());
     }
     if matches_query(
         raw_query,
         &[
-            "shortcut", "hints", "keytips", "esc", "tab", "hide", "homepage",
+            "shortcut", "hints", "keytips", "esc", "tab", "hide", "homepage", "atajos", "pistas",
+            "ocultar",
         ],
     ) {
         appearance_rows.push(ctx.keytips_row());
@@ -117,6 +160,10 @@ fn search_tab(
             "background",
             "desktop",
             "compositor",
+            "transparente",
+            "opacidad",
+            "desenfoque",
+            "fondo",
         ],
     ) {
         appearance_rows.push(ctx.transparent_row());
@@ -132,42 +179,117 @@ fn search_tab(
     }
 
     let mut typing_rows = Vec::new();
-    if matches_query(raw_query, &["mode", "words", "time", "default"]) {
+    if matches_query(
+        raw_query,
+        &[
+            "mode", "words", "time", "default", "modo", "palabras", "tiempo",
+        ],
+    ) {
         typing_rows.push(ctx.mode_row());
         visible_dropdowns.push("mode");
     }
     if matches_query(
         raw_query,
-        &["length", "limit", "duration", "seconds", "count"],
+        &[
+            "length",
+            "limit",
+            "duration",
+            "seconds",
+            "count",
+            "longitud",
+            "límite",
+            "duración",
+            "segundos",
+        ],
     ) {
         typing_rows.push(ctx.limit_row());
         visible_dropdowns.push("limit");
     }
-    if matches_query(raw_query, &["language", "english", "dictionary", "vocab"]) {
+    if matches_query(
+        raw_query,
+        &[
+            "language",
+            "english",
+            "spanish",
+            "dictionary",
+            "vocab",
+            "idioma",
+            "inglés",
+            "español",
+        ],
+    ) {
         typing_rows.push(ctx.lang_row());
         visible_dropdowns.push("language");
     }
     if matches_query(
         raw_query,
-        &["punctuation", "comma", "period", "capital", "quotes"],
+        &[
+            "punctuation",
+            "comma",
+            "period",
+            "capital",
+            "quotes",
+            "puntuación",
+            "coma",
+            "punto",
+            "mayúscula",
+            "comillas",
+        ],
     ) {
         typing_rows.push(ctx.punc_row());
     }
-    if matches_query(raw_query, &["numbers", "digits", "numeric"]) {
+    if matches_query(
+        raw_query,
+        &["numbers", "digits", "numeric", "números", "dígitos"],
+    ) {
         typing_rows.push(ctx.num_row());
     }
     if matches_query(
         raw_query,
-        &["difficulty", "normal", "expert", "master", "fail", "strict"],
+        &[
+            "difficulty",
+            "normal",
+            "expert",
+            "master",
+            "fail",
+            "strict",
+            "dificultad",
+            "experto",
+            "maestro",
+        ],
     ) {
         typing_rows.push(ctx.difficulty_row());
         visible_dropdowns.push("difficulty");
     }
-    if matches_query(raw_query, &["accuracy", "min", "fail", "threshold"]) {
+    if matches_query(
+        raw_query,
+        &[
+            "accuracy",
+            "min",
+            "fail",
+            "threshold",
+            "precisión",
+            "mínima",
+            "umbral",
+        ],
+    ) {
         typing_rows.push(ctx.min_acc_row());
         visible_dropdowns.push("min_acc");
     }
-    if matches_query(raw_query, &["speed", "wpm", "min", "fail", "threshold"]) {
+    if matches_query(
+        raw_query,
+        &[
+            "speed",
+            "wpm",
+            "ppm",
+            "min",
+            "fail",
+            "threshold",
+            "velocidad",
+            "mínima",
+            "umbral",
+        ],
+    ) {
         typing_rows.push(ctx.min_speed_row());
         visible_dropdowns.push("min_speed");
     }
@@ -186,12 +308,20 @@ fn search_tab(
             "switch",
             "creams",
             "lavenders",
+            "sonido",
+            "clic",
+            "paquete",
         ],
     ) {
         sound_rows.push(ctx.sound_row());
         visible_dropdowns.push("sound");
     }
-    if matches_query(raw_query, &["sound", "audio", "volume", "gain", "loud"]) {
+    if matches_query(
+        raw_query,
+        &[
+            "sound", "audio", "volume", "gain", "loud", "sonido", "volumen", "ganancia",
+        ],
+    ) {
         sound_rows.push(ctx.vol_row());
     }
     if !sound_rows.is_empty() {
@@ -214,7 +344,12 @@ fn search_tab(
     ];
     let sc_rows: Vec<El> = sc_defs
         .into_iter()
-        .filter(|(_, k, d)| matches_query(raw_query, &["shortcut", "key", "hotkey", k, d]))
+        .filter(|(_, k, d)| {
+            matches_query(
+                raw_query,
+                &["shortcut", "key", "hotkey", "atajo", "tecla", k, d],
+            )
+        })
         .map(|(id, k, d)| shortcut_row(id, k, d, ctx.sp))
         .collect();
     if !sc_rows.is_empty() {
@@ -230,10 +365,10 @@ fn search_tab(
                 .gap(12.0)
                 .items_center()
                 .child(
-                    text(format!(
-                        "No settings match \"{}\"",
-                        ctx.s.settings_ui.query.text.trim()
-                    ))
+                    text(
+                        i18n::tf("No settings match \"{}\"")
+                            .replace("{}", ctx.s.settings_ui.query.text.trim()),
+                    )
                     .font(mono(ctx.sp, 12.5, 500.0))
                     .color(ctx.sp.ink),
                 )
@@ -250,7 +385,7 @@ fn search_tab(
                             .hover(ctx.sp.layer3)
                             .cursor(Cursor::Pointer)
                             .child(
-                                text("Clear search")
+                                text(i18n::t("Clear search"))
                                     .font(mono(ctx.sp, 11.5, 500.0))
                                     .color(ctx.sp.ink),
                             ),
@@ -274,6 +409,7 @@ fn appearance_tab(
             ctx.caret_row(),
             ctx.theme_row(),
             ctx.font_family_row(),
+            ctx.ui_language_row(),
             ctx.ui_scale_row(),
             ctx.font_row(),
             ctx.align_row(),
@@ -287,6 +423,7 @@ fn appearance_tab(
     visible_dropdowns.extend([
         "theme",
         "font_family",
+        "ui_language",
         "ui_scale",
         "text_align",
         "test_width",
@@ -406,7 +543,7 @@ fn about_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
                                 .color(ctx.sp.ink),
                         )
                         .child(
-                            text("Minimalist native typing test")
+                            text(i18n::t("Minimalist native typing test"))
                                 .font(mono(ctx.sp, 11.5, 400.0).lh(16.0))
                                 .color(ctx.sp.muted),
                         ),
@@ -483,29 +620,31 @@ fn about_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
 
     let (update_desc, update_btn_label, update_url) = match &ctx.s.updater.status {
         crate::updater::UpdateStatus::Idle => (
-            "Check GitHub Releases for newer versions".to_owned(),
-            "Check now",
+            i18n::t("Check GitHub Releases for newer versions").to_owned(),
+            i18n::t("Check now"),
             None,
         ),
-        crate::updater::UpdateStatus::Checking => {
-            ("Checking GitHub Releases...".to_owned(), "Checking", None)
-        }
+        crate::updater::UpdateStatus::Checking => (
+            i18n::t("Checking GitHub Releases...").to_owned(),
+            i18n::t("Checking"),
+            None,
+        ),
         crate::updater::UpdateStatus::UpToDate => (
-            format!("You are up to date (v{})", crate::updater::CURRENT_VERSION),
-            "Check again",
+            i18n::tf("You are up to date (v{})").replace("{}", crate::updater::CURRENT_VERSION),
+            i18n::t("Check again"),
             None,
         ),
         crate::updater::UpdateStatus::Available(info) => (
-            format!(
-                "v{} is available to install in-app (or via `pace update`)",
-                info.version
-            ),
-            "Release notes",
+            i18n::tf("v{} is available to install in-app (or via `pace update`)")
+                .replace("{}", &info.version),
+            i18n::t("Release notes"),
             Some(info.html_url.clone()),
         ),
-        crate::updater::UpdateStatus::Unavailable(err) => {
-            (format!("Could not check ({err})"), "Retry", None)
-        }
+        crate::updater::UpdateStatus::Unavailable(err) => (
+            i18n::tf("Could not check ({err})").replace("{err}", err),
+            i18n::t("Retry"),
+            None,
+        ),
     };
 
     let is_checking = ctx.s.updater.status == crate::updater::UpdateStatus::Checking;
@@ -526,7 +665,7 @@ fn about_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
     let check_btn = if is_checking {
         let spinner = motion::spinner(
             "about-check-spinner",
-            "Checking for updates",
+            i18n::t("Checking for updates"),
             13.0,
             ctx.sp.ink,
         );
@@ -581,7 +720,7 @@ fn about_tab(ctx: &TabViewCtx<'_>, groups: &mut Vec<El>) {
             .hover_fill(ctx.sp.hover)
             .transition(Transition::none())
             .child(
-                text("What's new")
+                text(i18n::t("What's new"))
                     .font(mono(ctx.sp, 11.5, 500.0))
                     .color(ctx.sp.ink)
                     .nowrap(),
@@ -668,6 +807,7 @@ fn general_tab(
         ctx.sp,
         vec![
             ctx.font_family_row(),
+            ctx.ui_language_row(),
             ctx.ui_scale_row(),
             ctx.font_row(),
             ctx.width_row(),
@@ -681,6 +821,7 @@ fn general_tab(
         "mode",
         "limit",
         "font_family",
+        "ui_language",
         "ui_scale",
         "test_width",
         "text_align",

@@ -3,6 +3,7 @@ use rune::{El, Shape, col, el, row, text};
 
 use crate::AppState;
 use crate::fonts;
+use crate::i18n;
 use crate::stats::DayActivityItem;
 use crate::theme::Theme;
 
@@ -77,7 +78,7 @@ pub fn heatmap_view(
     for (label, row_idx) in [("mon", 0.0_f32), ("wed", 2.0), ("fri", 4.0)] {
         overlay = overlay.child(
             el().absolute(2.0, TOP_M + row_idx * step).child(
-                text(label)
+                text(i18n::t(label))
                     .font(fonts::style(font, 9.5, 400.0))
                     .color(theme.text_subtle.alpha(0.75)),
             ),
@@ -97,7 +98,7 @@ pub fn heatmap_view(
                         if (w as isize) - last_label_week >= 3 && w <= 49 {
                             overlay = overlay.child(
                                 el().absolute(LEFT_M + w as f32 * step, 2.0).child(
-                                    text(MONTH_NAMES[m as usize])
+                                    text(i18n::t(MONTH_NAMES[m as usize]))
                                         .font(fonts::style(font, 9.5, 400.0))
                                         .color(theme.text_subtle.alpha(0.75)),
                                 ),
@@ -112,18 +113,21 @@ pub fn heatmap_view(
     }
 
     let period_label = if period_tests == 1 {
-        "1 test in the last year".to_owned()
+        i18n::t("1 test in the last year").to_owned()
     } else {
-        format!("{period_tests} tests in the last year")
+        i18n::tf("{period_tests} tests in the last year")
+            .replace("{period_tests}", &period_tests.to_string())
     };
 
     let hover_text = hovered_idx
         .and_then(|idx| items.get(idx))
         .filter(|it| !it.is_future)
         .map(|it| match it.count {
-            0 => format!("{} · 0 tests", it.date_str),
-            1 => format!("{} · 1 test", it.date_str),
-            n => format!("{} · {n} tests", it.date_str),
+            0 => i18n::tf("{} · 0 tests").replace("{}", &it.date_str),
+            1 => i18n::tf("{} · 1 test").replace("{}", &it.date_str),
+            n => i18n::tf("{} · {n} tests")
+                .replace("{}", &it.date_str)
+                .replace("{n}", &n.to_string()),
         });
 
     let legend_shape = Shape::new()
@@ -168,7 +172,7 @@ pub fn heatmap_view(
                 .font(fonts::style(font, 11.0, 500.0).features("'tnum' 1"))
                 .color(theme.text_subtle)
         } else {
-            text("hover a square to inspect")
+            text(i18n::t("hover a square to inspect"))
                 .font(fonts::style(font, 10.5, 400.0))
                 .color(theme.text_subtle.alpha(0.45))
         });
@@ -187,7 +191,7 @@ pub fn heatmap_view(
                 .justify_between()
                 .items_center()
                 .child(
-                    text("activity")
+                    text(i18n::t("activity"))
                         .font(fonts::style(font, 13.0, 600.0))
                         .color(theme.text_subtle),
                 )
@@ -209,13 +213,13 @@ pub fn heatmap_view(
                         .gap(8.0)
                         .items_center()
                         .child(
-                            text("less")
+                            text(i18n::t("less"))
                                 .font(fonts::style(font, 10.5, 400.0))
                                 .color(theme.text_subtle.alpha(0.75)),
                         )
                         .child(el().size(56.0, 13.0).shape(legend_shape))
                         .child(
-                            text("more")
+                            text(i18n::t("more"))
                                 .font(fonts::style(font, 10.5, 400.0))
                                 .color(theme.text_subtle.alpha(0.75)),
                         ),

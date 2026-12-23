@@ -65,6 +65,15 @@
 
 - `Escape`: Close open dropdown, clear search query, or return to app
 
+## Español
+
+Pace funciona también en español:
+
+- **Listas de palabras**: `spanish_200`, `spanish_1k`, `spanish_5k` y `spanish_10k` (curadas por Monkeytype, con acentos, `ñ` y `ü`). Se eligen desde la paleta (`Tab`) o en Ajustes → Idioma, o haciendo clic en la insignia del idioma.
+- **Puntuación española**: con *Puntuación* activada, las oraciones abren con `¿` / `¡` y cierran con `?` / `!`; los números usan coma decimal y punto de millares (`12,34` / `1.234`).
+- **Interfaz en español**: sigue el idioma del sistema por defecto (`Auto`). Se puede fijar en Ajustes → Apariencia → Idioma de la interfaz, en la paleta (`Interface language`) o con la variable `PACE_UI_LANG=es|en`. El resto de la interfaz (resultados, estadísticas, ajustes, paleta) está traducida; si no existe una traducción se muestra el texto original en inglés.
+- **Configuración**: `[Appearance] ui_language=auto|es|en` en `~/.config/pace/config.ini` (el formato de config es compatible con la versión original).
+
 ## Install (Linux x86_64)
 
 Install the latest release into `~/.local/bin/pace` (no `sudo` required, SHA-256 verified):

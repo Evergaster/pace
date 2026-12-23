@@ -19,6 +19,7 @@ use self::results::results_page;
 use self::stats::stats_page;
 use self::typing::{mode_bar_view, typing_page};
 use crate::fonts;
+use crate::i18n;
 use crate::icons;
 use crate::motion::{EASE_OUT, FOCUS_FADE_IN_SECS, FOCUS_FADE_OUT_SECS};
 use crate::theme::Theme;
@@ -65,7 +66,11 @@ fn window_controls_bar(theme: &Theme, show_buttons: bool, maximized: bool) -> El
         } else {
             &icons::WINDOW_MAXIMIZE
         };
-        let max_label = if maximized { "Restore" } else { "Maximize" };
+        let max_label = if maximized {
+            i18n::t("Restore")
+        } else {
+            i18n::t("Maximize")
+        };
         bar = bar.child(
             row()
                 .key("window-controls")
@@ -75,7 +80,7 @@ fn window_controls_bar(theme: &Theme, show_buttons: bool, maximized: bool) -> El
                 .child(win_control_btn(
                     "win-btn-min",
                     &icons::WINDOW_MINIMIZE,
-                    "Minimize",
+                    i18n::t("Minimize"),
                     theme.card_hover_bg,
                     theme.text,
                     theme,
@@ -93,7 +98,7 @@ fn window_controls_bar(theme: &Theme, show_buttons: bool, maximized: bool) -> El
                 .child(win_control_btn(
                     "win-btn-close",
                     &icons::WINDOW_CLOSE,
-                    "Close",
+                    i18n::t("Close"),
                     theme.error.alpha(0.20),
                     theme.error,
                     theme,
@@ -220,7 +225,7 @@ pub(super) fn app_footer(
     let mut palette_btn = footer_link(
         "footer-palette",
         &icons::COMMAND,
-        "palette",
+        i18n::t("palette"),
         interactive,
         font,
         theme,
@@ -228,7 +233,7 @@ pub(super) fn app_footer(
     let mut stats_btn = footer_link(
         "footer-stats",
         &icons::CHART,
-        "stats",
+        i18n::t("stats"),
         interactive,
         font,
         theme,
@@ -236,7 +241,7 @@ pub(super) fn app_footer(
     let mut settings_btn = footer_link(
         "footer-settings",
         &icons::SETTINGS,
-        "settings",
+        i18n::t("settings"),
         interactive,
         font,
         theme,
@@ -244,7 +249,7 @@ pub(super) fn app_footer(
     let mut shortcuts_btn = footer_link(
         "footer-shortcuts",
         &icons::KEYBOARD,
-        "shortcuts",
+        i18n::t("shortcuts"),
         interactive,
         font,
         theme,
@@ -366,7 +371,7 @@ pub(super) fn key_hint(key: &str, desc: &str, font: Family, theme: &Theme) -> El
                 ),
         )
         .child(
-            text(format!("- {desc}"))
+            text(format!("- {}", i18n::tf(desc)))
                 .font(fonts::style(font, 11.5, 400.0))
                 .color(theme.text_subtle)
                 .nowrap(),

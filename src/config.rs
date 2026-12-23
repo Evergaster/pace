@@ -136,6 +136,7 @@ pub struct Config {
     pub caret_style: CaretStyle,
     pub font_size: u32,
     pub font_family: String,
+    pub ui_language: String,
     pub ui_scale: u32,
     pub show_keytips: bool,
     pub transparent_bg: bool,
@@ -179,6 +180,7 @@ impl Config {
             caret_style: CaretStyle::Line,
             font_size: 0,
             font_family: String::new(),
+            ui_language: "auto".to_owned(),
             ui_scale: 0,
             show_keytips: true,
             transparent_bg: false,
@@ -313,6 +315,11 @@ impl Config {
                 ("Appearance", "font_family") => {
                     self.font_family = crate::fonts::sanitize_font_name(val);
                 }
+                ("Appearance", "ui_language")
+                    if matches!(val.to_ascii_lowercase().as_str(), "auto" | "en" | "es") =>
+                {
+                    self.ui_language = val.to_ascii_lowercase();
+                }
                 ("Appearance", "ui_scale") => {
                     if let Ok(sc) = val.parse::<u32>()
                         && (sc == 0 || (75..=200).contains(&sc))
@@ -408,7 +415,7 @@ impl Config {
             )
         })?;
         let ini = format!(
-            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\ndifficulty={}\nmin_accuracy={}\nmin_speed={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
+            "[Theme]\nid={}\n\n[Mode]\ntype={}\nword_limit={}\ntime_limit={}\n\n[Typing]\nlanguage={}\npunctuation={}\nnumbers={}\ndifficulty={}\nmin_accuracy={}\nmin_speed={}\n\n[Caret]\nsmooth={}\nstyle={}\n\n[Appearance]\nfont_size={}\nfont_family={}\nui_language={}\nui_scale={}\nshow_keytips={}\ntransparent_bg={}\nbg_opacity={}\ntext_align={}\ntest_width={}\n\n[Window]\nwidth={}\nheight={}\nmaximized={}\n\n[Sound]\nclick={}\nvolume={:.2}\n\n[Updates]\nshow_changelog={}\ncheck_updates={}\nlast_seen_version={}\n",
             self.theme_id,
             self.mode.as_str(),
             self.word_limit,
@@ -423,6 +430,7 @@ impl Config {
             self.caret_style.as_str(),
             self.font_size,
             self.font_family,
+            self.ui_language,
             self.ui_scale,
             self.show_keytips,
             self.transparent_bg,

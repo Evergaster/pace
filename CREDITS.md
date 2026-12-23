@@ -17,6 +17,7 @@ Assets, formulas, and design inspiration from Monkeytype:
    - Rubber Keys keypress audio profiles (`assets/sounds/rubber_keys/`)
 2. **Wordlist Dictionaries:**
    - `english_200.txt`, `english_1k.txt`, `english_5k.txt`, and `english_10k.txt` (`assets/words/`)
+   - `spanish_200.txt`, `spanish_1k.txt`, `spanish_5k.txt`, and `spanish_10k.txt` (`assets/words/`) — derived from Monkeytype's `spanish.json`, `spanish_1k.json`, and `spanish_10k.json` word lists (the 5k file is the top 5,000 entries of the 10k list)
 3. **Calculation Formulas:**
    - Net WPM (correct word credit + trailing space)
    - Keystroke-based non-penalizing accuracy model

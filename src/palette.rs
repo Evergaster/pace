@@ -31,6 +31,7 @@ pub enum CommandAction {
     SetSmoothCaret(bool),
     SetCaretStyle(CaretStyle),
     SetFontFamily(String),
+    SetUiLanguage(&'static str),
     SetFontSize(u32),
     SetUiScale(u32),
     SetShowKeytips(bool),
@@ -102,13 +103,22 @@ impl CommandItem {
         swatch: Option<Color>,
         action: CommandAction,
     ) -> Self {
+        let subtitle = crate::i18n::tf(&subtitle);
+        let category_label = crate::i18n::t(category);
+        let aliases = {
+            let mut out = crate::i18n::english_aliases(&title);
+            out.extend(crate::i18n::english_aliases(&subtitle));
+            out.extend(crate::i18n::english_aliases(category_label));
+            out.join(" ")
+        };
         let title_lower = title.to_lowercase();
-        let search_key = format!("{title} {subtitle} {category} {id}").to_lowercase();
+        let search_key =
+            format!("{title} {subtitle} {category_label} {id} {category} {aliases}").to_lowercase();
         Self {
             id,
             title,
             subtitle,
-            category,
+            category: category_label,
             swatch,
             action,
             title_lower,
@@ -174,6 +184,7 @@ impl CommandItem {
                     ctx.config.font_family.eq_ignore_ascii_case(name)
                 }
             }
+            CommandAction::SetUiLanguage(code) => ctx.config.ui_language == *code,
             CommandAction::SetFontSize(sz) => {
                 (*sz == crate::config::DEFAULT_FONT_SIZE && ctx.config.font_size == 0)
                     || ctx.config.font_size == *sz
@@ -250,12 +261,15 @@ fn font_slug(name: &str) -> String {
 }
 
 pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
-    let mut items = Vec::with_capacity(80 + system_fonts.len());
+    let mut items = Vec::with_capacity(88 + system_fonts.len());
+
+    let pair =
+        |cat: &'static str, item: &str| -> String { format!("{} > {}", crate::i18n::t(cat), item) };
 
     for t in themes() {
         items.push(CommandItem::new(
             Cow::Borrowed(t.id),
-            format!("Theme > {}", t.name),
+            format!("{} > {}", crate::i18n::t("Theme"), t.name),
             t.description.to_owned(),
             "Theme",
             Some(t.accent),
@@ -271,8 +285,9 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
                 50 => "words-50",
                 _ => "words-100",
             }),
-            format!("Mode > {limit} words"),
-            format!("Switch to {limit} words typing test"),
+            pair("Mode", &format!("{limit} {}", crate::i18n::t("words"))),
+            crate::i18n::tf("Switch to {limit} words typing test")
+                .replace("{limit}", &limit.to_string()),
             "Mode",
             None,
             CommandAction::SetWordLimit(limit),
@@ -287,15 +302,16 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
                 60 => "time-60",
                 _ => "time-120",
             }),
-            format!("Mode > {limit} seconds"),
-            format!("Switch to {limit} seconds timed test"),
+            pair("Mode", &format!("{limit} {}", crate::i18n::t("seconds"))),
+            crate::i18n::tf("Switch to {limit} seconds timed test")
+                .replace("{limit}", &limit.to_string()),
             "Mode",
             None,
             CommandAction::SetTimeLimit(limit),
         ));
     }
 
-    let lang_meta: [(&str, &str); 4] = [
+    let lang_meta: [(&str, &str); 8] = [
         ("lang-english-200", "200 common English words (Monkeytype)"),
         ("lang-english-1k", "1000 common English words (Monkeytype)"),
         ("lang-english-5k", "5000 common English words (Monkeytype)"),
@@ -303,11 +319,18 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             "lang-english-10k",
             "~10,000 common English words (Monkeytype)",
         ),
+        ("lang-spanish-200", "200 common Spanish words (Monkeytype)"),
+        ("lang-spanish-1k", "1000 common Spanish words (Monkeytype)"),
+        ("lang-spanish-5k", "5000 common Spanish words (Monkeytype)"),
+        (
+            "lang-spanish-10k",
+            "~10,000 common Spanish words (Monkeytype)",
+        ),
     ];
     for (code, (id, desc)) in SUPPORTED_LANGUAGES.iter().zip(lang_meta) {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Language > {}", format_language_label(code)),
+            pair("Language", &format_language_label(code)),
             desc.to_owned(),
             "Language",
             None,
@@ -317,7 +340,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
 
     items.push(CommandItem::new(
         Cow::Borrowed("mod-punctuation-toggle"),
-        "Typing > Punctuation".to_owned(),
+        pair("Typing", crate::i18n::t("Punctuation")),
         "Toggle capitalization, periods, commas, and quotes".to_owned(),
         "Typing",
         None,
@@ -325,7 +348,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ));
     items.push(CommandItem::new(
         Cow::Borrowed("mod-numbers-toggle"),
-        "Typing > Numbers".to_owned(),
+        pair("Typing", crate::i18n::t("Numbers")),
         "Toggle digits and numbers intermixed with words".to_owned(),
         "Typing",
         None,
@@ -351,7 +374,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Difficulty > {}", diff.label()),
+            pair("Difficulty", diff.label()),
             subtitle.to_owned(),
             "Typing",
             None,
@@ -367,19 +390,20 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             98 => "min-accuracy-98",
             _ => continue,
         };
-        let title = if acc == 0 {
-            "Min accuracy > off".to_owned()
+        let value = if acc == 0 {
+            crate::i18n::t("off").to_owned()
         } else {
-            format!("Min accuracy > {acc}%")
+            format!("{acc}%")
         };
         let subtitle = if acc == 0 {
-            "Do not fail test on low accuracy".to_owned()
+            crate::i18n::t("Do not fail test on low accuracy").to_owned()
         } else {
-            format!("Fail test immediately if accuracy falls below {acc}%")
+            crate::i18n::tf("Fail test immediately if accuracy falls below {acc}%")
+                .replace("{acc}", &acc.to_string())
         };
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            title,
+            pair("Min accuracy", &value),
             subtitle,
             "Typing",
             None,
@@ -397,19 +421,21 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             120 => "min-speed-120",
             _ => continue,
         };
-        let title = if speed == 0 {
-            "Min speed > off".to_owned()
+        let unit = crate::i18n::t("wpm").to_uppercase();
+        let value = if speed == 0 {
+            crate::i18n::t("off").to_owned()
         } else {
-            format!("Min speed > {speed} WPM")
+            format!("{speed} {unit}")
         };
         let subtitle = if speed == 0 {
-            "Do not fail test on low typing speed".to_owned()
+            crate::i18n::t("Do not fail test on low typing speed").to_owned()
         } else {
-            format!("Fail test if net speed falls below {speed} WPM")
+            crate::i18n::tf("Fail test if net speed falls below {speed} WPM")
+                .replace("{speed}", &speed.to_string())
         };
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            title,
+            pair("Min speed", &value),
             subtitle,
             "Typing",
             None,
@@ -423,7 +449,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Smooth caret > {label}"),
+            pair("Smooth caret", crate::i18n::t(label)),
             "Glide or snap between characters".to_owned(),
             "Caret",
             None,
@@ -438,7 +464,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Caret style > {}", style.as_str()),
+            pair("Caret style", crate::i18n::t(style.as_str())),
             "Cursor shape".to_owned(),
             "Caret",
             None,
@@ -448,7 +474,10 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
 
     items.push(CommandItem::new(
         Cow::Borrowed("font-family-default"),
-        format!("Font family > {}", fonts::DEFAULT_FONT_LABEL),
+        pair(
+            "Font family",
+            crate::i18n::tf(fonts::DEFAULT_FONT_LABEL).as_str(),
+        ),
         "Use bundled default monospace font stack".to_owned(),
         "Appearance",
         None,
@@ -462,7 +491,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
             } else {
                 format!("font-family-{idx}-{slug}")
             }),
-            format!("Font family > {name}"),
+            pair("Font family", name),
             "Switch monospace typeface".to_owned(),
             "Appearance",
             None,
@@ -484,7 +513,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     for (&sz, (id, title, desc)) in PRESET_FONT_SIZES.iter().zip(font_meta) {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Font size > {title}"),
+            pair("Font size", crate::i18n::tf(title).as_str()),
             desc.to_owned(),
             "Appearance",
             None,
@@ -496,8 +525,8 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
         let (id, label, desc) = match pct {
             0 => (
                 "ui-scale-auto",
-                "Auto".to_owned(),
-                "Follow OS text scaling".to_owned(),
+                crate::i18n::t("Auto").to_owned(),
+                crate::i18n::t("Follow OS text scaling").to_owned(),
             ),
             _ => (
                 match pct {
@@ -507,12 +536,12 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
                     _ => "ui-scale-150",
                 },
                 format!("{pct}%"),
-                format!("Lock interface zoom to {pct}%"),
+                crate::i18n::tf("Lock interface zoom to {pct}%").replace("{pct}", &pct.to_string()),
             ),
         };
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("UI scale > {label}"),
+            pair("UI scale", &label),
             desc,
             "Appearance",
             None,
@@ -526,7 +555,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Shortcut hints > {label}"),
+            pair("Shortcut hints", crate::i18n::t(label)),
             "Show or hide esc and tab hints on the homepage".to_owned(),
             "Appearance",
             None,
@@ -550,7 +579,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Transparent background > {label}"),
+            pair("Transparent background", crate::i18n::t(label)),
             desc.to_owned(),
             "Appearance",
             None,
@@ -586,7 +615,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Text align > {title}"),
+            pair("Text align", crate::i18n::tf(title).as_str()),
             desc.to_owned(),
             "Appearance",
             None,
@@ -616,11 +645,26 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Test width > {title}"),
+            pair("Test width", crate::i18n::tf(title).as_str()),
             desc.to_owned(),
             "Appearance",
             None,
             CommandAction::SetTestWidth(width),
+        ));
+    }
+
+    for &(code, id, label, desc) in &[
+        ("auto", "ui-language-auto", "Auto", "Follow system locale"),
+        ("es", "ui-language-es", "Español", "Use Spanish interface"),
+        ("en", "ui-language-en", "English", "Use English interface"),
+    ] {
+        items.push(CommandItem::new(
+            Cow::Borrowed(id),
+            pair("Interface language", crate::i18n::t(label)),
+            desc.to_owned(),
+            "Appearance",
+            None,
+            CommandAction::SetUiLanguage(code),
         ));
     }
 
@@ -647,7 +691,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Sound > {title}"),
+            pair("Sound", crate::i18n::tf(title).as_str()),
             desc.to_owned(),
             "Sound",
             None,
@@ -663,7 +707,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Sound Volume > {vol}%"),
+            pair("Sound Volume", &format!("{vol}%")),
             "Adjust sound effects volume".to_owned(),
             "Sound",
             None,
@@ -673,7 +717,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
 
     items.push(CommandItem::new(
         Cow::Borrowed("updates-check"),
-        "Updates > Check for updates".to_owned(),
+        pair("Updates", crate::i18n::t("Check for updates")),
         "Check GitHub Releases for newer versions".to_owned(),
         "Updates",
         None,
@@ -695,7 +739,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Auto update check > {label}"),
+            pair("Auto update check", crate::i18n::t(label)),
             desc.to_owned(),
             "Updates",
             None,
@@ -718,7 +762,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ] {
         items.push(CommandItem::new(
             Cow::Borrowed(id),
-            format!("Show changelog > {label}"),
+            pair("Show changelog", crate::i18n::t(label)),
             desc.to_owned(),
             "Updates",
             None,
@@ -727,7 +771,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     }
     items.push(CommandItem::new(
         Cow::Borrowed("about-whats-new"),
-        "About > What's new".to_owned(),
+        pair("About", crate::i18n::t("What's new")),
         "Review release notes included in this version".to_owned(),
         "About",
         None,
@@ -736,7 +780,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
 
     items.push(CommandItem::new(
         Cow::Borrowed("action-next"),
-        "Action > Next test".to_owned(),
+        pair("Action", crate::i18n::t("Next test")),
         "Start a new test with shuffled words".to_owned(),
         "Action",
         None,
@@ -744,7 +788,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ));
     items.push(CommandItem::new(
         Cow::Borrowed("action-repeat"),
-        "Action > Repeat test".to_owned(),
+        pair("Action", crate::i18n::t("Repeat test")),
         "Repeat the same word test".to_owned(),
         "Action",
         None,
@@ -752,7 +796,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ));
     items.push(CommandItem::new(
         Cow::Borrowed("view-stats"),
-        "Stats > View statistics & history".to_owned(),
+        pair("Stats", crate::i18n::t("View statistics & history")),
         "View all-time metrics, personal bests, and test history".to_owned(),
         "Stats",
         None,
@@ -760,7 +804,7 @@ pub fn build_commands(system_fonts: &[String]) -> Vec<CommandItem> {
     ));
     items.push(CommandItem::new(
         Cow::Borrowed("view-settings"),
-        "Settings > Open settings".to_owned(),
+        pair("Settings", crate::i18n::t("Open settings")),
         "Themes, font size, caret style, alignment, sounds, and shortcuts".to_owned(),
         "Settings",
         None,
@@ -799,6 +843,7 @@ pub fn execute_command(s: &mut AppState, action: CommandAction, tx: &mut Tx) {
         CommandAction::SetSmoothCaret(on) => s.set_smooth_caret(on),
         CommandAction::SetCaretStyle(st) => s.set_caret_style(st),
         CommandAction::SetFontFamily(name) => s.set_font_family(&name),
+        CommandAction::SetUiLanguage(code) => s.set_ui_language(code, tx),
         CommandAction::SetFontSize(sz) => s.set_font_size(sz, true),
         CommandAction::SetUiScale(pct) => s.set_ui_scale(pct),
         CommandAction::SetShowKeytips(on) => s.set_show_keytips(on),
@@ -839,12 +884,12 @@ pub fn palette_view(s: &AppState) -> El {
     let search_style = fonts::style(font, 13.0, 400.0).lh(20.0);
     let input = text_input(&s.palette.query, search_style)
         .key("palette-query")
-        .label("Search commands")
+        .label(crate::i18n::t("Search commands"))
         .single_line()
         .grow(1.0)
         .color(t.text)
         .caret_color(t.accent)
-        .placeholder("Search...", t.text_muted)
+        .placeholder(crate::i18n::t("Search..."), t.text_muted)
         .on_edit(|s: &mut AppState| &mut s.palette.query)
         .on_input_key(|s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
             let matches = filtered_command_indices(&s.commands, &s.palette.query.text);
@@ -938,7 +983,7 @@ pub fn palette_view(s: &AppState) -> El {
         if matches.is_empty() {
             list = list.child(
                 row().w_full().px(16.0).py(10.0).child(
-                    text("No matching commands")
+                    text(crate::i18n::t("No matching commands"))
                         .font(fonts::style(font, 12.5, 400.0))
                         .color(t.text_muted),
                 ),

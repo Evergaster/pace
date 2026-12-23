@@ -4,6 +4,7 @@ use rune::{Anim, Color, El, LineCap, Path, Shape, StrokeStyle, Transition, col, 
 use crate::AppState;
 use crate::engine::TimelineSample;
 use crate::fonts;
+use crate::i18n;
 use crate::theme::Theme;
 
 const LEFT_M: f32 = 38.0;
@@ -220,7 +221,7 @@ pub fn result_chart_view(
                 .justify_end()
                 .absolute(0.0, 2.0)
                 .child(
-                    text("wpm")
+                    text(i18n::tf("wpm"))
                         .font(fonts::style(font, 10.0, 500.0).lh(12.0))
                         .color(subtle.alpha(0.68))
                         .nowrap(),
@@ -231,7 +232,7 @@ pub fn result_chart_view(
                 .justify_start()
                 .absolute(LEFT_M + plot_w + 8.0, 2.0)
                 .child(
-                    text("err")
+                    text(i18n::t("err"))
                         .font(fonts::style(font, 10.0, 500.0).lh(12.0))
                         .color(subtle.alpha(0.68))
                         .nowrap(),
@@ -245,7 +246,7 @@ pub fn result_chart_view(
                 .center()
                 .absolute(LEFT_M, TOP_M)
                 .child(
-                    text("not enough data")
+                    text(i18n::t("not enough data"))
                         .font(fonts::style(font, 12.5, 500.0))
                         .color(subtle.alpha(0.65)),
                 ),
@@ -291,35 +292,46 @@ pub fn result_chart_view(
             .frame_motion(Anim::INSTANT)
             .absolute(tip_x, tip_y)
             .child(
-                text(format!("{} second{sec_suffix}", s.second))
-                    .font(fonts::style(font, 10.5, 400.0).features("'tnum' 1"))
-                    .color(subtle.alpha(0.85))
-                    .nowrap(),
+                text(
+                    i18n::tf("{} second{sec_suffix}")
+                        .replace("{}", &s.second.to_string())
+                        .replace("{sec_suffix}", sec_suffix),
+                )
+                .font(fonts::style(font, 10.5, 400.0).features("'tnum' 1"))
+                .color(subtle.alpha(0.85))
+                .nowrap(),
             )
             .child(
                 row()
                     .gap(8.0)
                     .items_center()
                     .child(
-                        text(format!("{} wpm", s.wpm.round() as i32))
+                        text(i18n::tf("{} wpm").replace("{}", &(s.wpm.round() as i32).to_string()))
                             .font(fonts::style(font, 12.0, 700.0).features("'tnum' 1"))
                             .color(accent)
                             .nowrap(),
                     )
                     .child(
-                        text(format!("raw {}", s.raw_wpm.round() as i32))
-                            .font(fonts::style(font, 10.5, 400.0).features("'tnum' 1"))
-                            .color(subtle.alpha(0.9))
-                            .nowrap(),
+                        text(
+                            i18n::tf("raw {}")
+                                .replace("{}", &(s.raw_wpm.round() as i32).to_string()),
+                        )
+                        .font(fonts::style(font, 10.5, 400.0).features("'tnum' 1"))
+                        .color(subtle.alpha(0.9))
+                        .nowrap(),
                     ),
             );
         if s.errors > 0 {
             let suffix = if s.errors > 1 { "s" } else { "" };
             tip = tip.child(
-                text(format!("{} error{suffix}", s.errors))
-                    .font(fonts::style(font, 10.5, 500.0).features("'tnum' 1"))
-                    .color(err_col)
-                    .nowrap(),
+                text(
+                    i18n::tf("{} error{suffix}")
+                        .replace("{}", &s.errors.to_string())
+                        .replace("{suffix}", suffix),
+                )
+                .font(fonts::style(font, 10.5, 500.0).features("'tnum' 1"))
+                .color(err_col)
+                .nowrap(),
             );
         }
         overlay = overlay.child(tip);
@@ -401,14 +413,17 @@ pub fn result_chart_view(
                 .absolute(LEFT_M, pill_y)
                 .child(
                     el().px(6.0).py(2.0).radius(3.0).fill(subtle).child(
-                        text(format!("PB: {pb_wpm:.2}"))
-                            .font(
-                                fonts::style(font, 10.0, 600.0)
-                                    .lh(12.0)
-                                    .features("'tnum' 1"),
-                            )
-                            .color(theme.subtle_fg)
-                            .nowrap(),
+                        text(
+                            i18n::tf("PB: {pb_wpm:.2}")
+                                .replace("{pb_wpm:.2}", &format!("{pb_wpm:.2}")),
+                        )
+                        .font(
+                            fonts::style(font, 10.0, 600.0)
+                                .lh(12.0)
+                                .features("'tnum' 1"),
+                        )
+                        .color(theme.subtle_fg)
+                        .nowrap(),
                     ),
                 ),
         );

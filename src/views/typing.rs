@@ -14,6 +14,7 @@ use crate::engine::{
     Difficulty, EngineState, FailReason, TIME_LIMITS, TestMode, WORD_LIMITS, format_language_label,
 };
 use crate::fonts;
+use crate::i18n;
 use crate::icons;
 use crate::motion::{
     BLINK_FADE_SECS, CARET_SPRING, EASE_OUT, FOCUS_FADE_IN_SECS, FOCUS_FADE_OUT_SECS, SCROLL_SPRING,
@@ -121,7 +122,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
 
     let mut punc_btn = mode_button(
         "mod-punctuation".to_owned(),
-        "punctuation",
+        i18n::t("punctuation"),
         punc_on,
         interactive,
         None,
@@ -130,7 +131,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     );
     let mut num_btn = mode_button(
         "mod-numbers".to_owned(),
-        "numbers",
+        i18n::t("numbers"),
         num_on,
         interactive,
         None,
@@ -139,7 +140,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     );
     let mut words_btn = mode_button(
         "mode-words".to_owned(),
-        "words",
+        i18n::t("words"),
         words_active,
         interactive,
         None,
@@ -148,7 +149,7 @@ pub(super) fn mode_bar_view(s: &AppState, theme: &Theme) -> El {
     );
     let mut time_btn = mode_button(
         "mode-time".to_owned(),
-        "time",
+        i18n::t("time"),
         time_active,
         interactive,
         None,
@@ -285,7 +286,7 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                     .opacity(0.75)
                     .child(icon(&icons::ROTATE_CW, 14.0).color(theme.accent))
                     .child(
-                        text("practice")
+                        text(i18n::t("practice"))
                             .font(fonts::style(font, 14.0, 400.0))
                             .color(theme.accent)
                             .nowrap(),
@@ -297,7 +298,7 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 mode_notice_badge(
                     "difficulty-badge",
                     &icons::STAR,
-                    s.engine.difficulty.as_str().to_owned(),
+                    i18n::t(s.engine.difficulty.as_str()).to_owned(),
                     font,
                     theme,
                 )
@@ -312,7 +313,12 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 mode_notice_badge(
                     "min-acc-badge",
                     &icons::TARGET,
-                    format!("min {}% acc", s.engine.min_accuracy),
+                    format!(
+                        "{} {}% {}",
+                        i18n::t("min"),
+                        s.engine.min_accuracy,
+                        i18n::t("acc")
+                    ),
                     font,
                     theme,
                 )
@@ -327,7 +333,12 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 mode_notice_badge(
                     "min-speed-badge",
                     &icons::GAUGE,
-                    format!("min {} wpm", s.engine.min_speed),
+                    format!(
+                        "{} {} {}",
+                        i18n::t("min"),
+                        s.engine.min_speed,
+                        i18n::tf("wpm")
+                    ),
                     font,
                     theme,
                 )
@@ -341,11 +352,14 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
     } else {
         let (hud_str, color) = if is_failed {
             let msg = match s.engine.fail_reason {
-                Some(FailReason::Expert) => "test failed (wrong word)".to_owned(),
-                Some(FailReason::Master) => "test failed (wrong key)".to_owned(),
+                Some(FailReason::Expert) => i18n::t("test failed (wrong word)").to_owned(),
+                Some(FailReason::Master) => i18n::t("test failed (wrong key)").to_owned(),
                 Some(FailReason::MinSpeed) => {
                     let wpm = s.engine.net_wpm().round().max(0.0) as i32;
-                    format!("test failed ({wpm} < {} wpm)", s.engine.min_speed)
+                    i18n::tf("test failed ({wpm} < {} wpm)")
+                        .replace("{wpm}", &wpm.to_string())
+                        .replace("{}", &s.engine.min_speed.to_string())
+                        .replace("wpm", i18n::t("wpm"))
                 }
                 Some(FailReason::MinAccuracy) | None => {
                     let acc = s.engine.accuracy();
@@ -358,7 +372,9 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                         }
                         format!("{r:.1}%")
                     };
-                    format!("test failed ({acc_str} < {}%)", s.engine.min_accuracy)
+                    i18n::tf("test failed ({acc_str} < {}%)")
+                        .replace("{acc_str}", &acc_str)
+                        .replace("{}", &s.engine.min_accuracy.to_string())
                 }
             };
             (msg, theme.error)
@@ -427,8 +443,8 @@ pub(super) fn typing_page(s: &AppState, win_w: f32, theme: &Theme) -> El {
                 },
                 EASE_OUT,
             ))
-            .child(key_hint("esc", "restart test", font, theme))
-            .child(key_hint("tab", "command palette", font, theme));
+            .child(key_hint("esc", i18n::t("restart test"), font, theme))
+            .child(key_hint("tab", i18n::t("command palette"), font, theme));
         page = page.child(keytips);
     }
 
