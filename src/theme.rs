@@ -68,6 +68,90 @@ fn contrast_ratio(l1: f32, l2: f32) -> f32 {
     (hi + 0.05) / (lo + 0.05)
 }
 
+/// Contrast ratio between two resolved theme colors (linear luminance).
+pub(crate) fn color_contrast(a: Color, b: Color) -> f32 {
+    contrast_ratio(color_luminance(a), color_luminance(b))
+}
+
+/// Linear-space blend from `a` (t = 0) to `b` (t = 1), opaque result.
+pub(crate) fn blend_linear(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: 1.0,
+    }
+}
+
+/// Nudges `fg` toward white or black until it reaches `min` contrast on `bg`.
+pub(crate) fn ensure_contrast(fg: Color, bg: Color, min: f32) -> Color {
+    if color_contrast(fg, bg) >= min {
+        return fg;
+    }
+    let toward_white = color_contrast(rgb(0xffffff), bg) >= color_contrast(rgb(0x000000), bg);
+    let dir = if toward_white { 1.0 } else { -1.0 };
+    let mut c = Color { a: 1.0, ..fg };
+    for _ in 0..48 {
+        c = shift_srgb(c, dir * 0.02);
+        if color_contrast(c, bg) >= min {
+            return c;
+        }
+    }
+    if toward_white {
+        rgb(0xffffff)
+    } else {
+        rgb(0x000000)
+    }
+}
+
+/// Fades `text` toward `bg` as much as possible while keeping `min` contrast.
+pub(crate) fn fade_to_contrast(text: Color, bg: Color, min: f32) -> Color {
+    if color_contrast(text, bg) < min {
+        return ensure_contrast(text, bg, min);
+    }
+    for i in (0..=40).rev() {
+        let t = i as f32 / 40.0;
+        let c = blend_linear(bg, text, t);
+        if color_contrast(c, bg) >= min {
+            return Color { a: 1.0, ..c };
+        }
+    }
+    text
+}
+
+/// Color-based twin of [`accent_ink`].
+pub(crate) fn accent_ink_color(accent: Color, bg: Color) -> Color {
+    let la = color_luminance(accent);
+    let lb = color_luminance(bg);
+    if contrast_ratio(la, lb) >= 4.5 {
+        return bg;
+    }
+    let dark = rgb(0x16181a);
+    let light = rgb(0xf8f8f2);
+    if contrast_ratio(la, color_luminance(dark)) >= contrast_ratio(la, color_luminance(light)) {
+        dark
+    } else {
+        light
+    }
+}
+
+/// Color-based twin of [`swatch_ink`].
+pub(crate) fn swatch_ink_color(text: Color, bg: Color) -> Color {
+    let lt = color_luminance(text);
+    let lb = color_luminance(bg);
+    if contrast_ratio(lt, lb) >= 4.0 {
+        return text;
+    }
+    let dark = rgb(0x16181a);
+    let light = rgb(0xf8f8f2);
+    if contrast_ratio(lb, color_luminance(dark)) >= contrast_ratio(lb, color_luminance(light)) {
+        dark
+    } else {
+        light
+    }
+}
+
 fn accent_ink(accent: u32, bg: u32) -> Color {
     let la = relative_luminance(accent);
     let lb = relative_luminance(bg);
@@ -84,7 +168,7 @@ fn accent_ink(accent: u32, bg: u32) -> Color {
     }
 }
 
-fn rgb(hex: u32) -> Color {
+pub(crate) fn rgb(hex: u32) -> Color {
     Color::srgb_u8(
         ((hex >> 16) & 0xFF) as u8,
         ((hex >> 8) & 0xFF) as u8,
@@ -166,9 +250,8 @@ fn make_theme(
     }
 }
 
-pub fn themes() -> &'static [Theme; 15] {
-    static CACHE: OnceLock<[Theme; 15]> = OnceLock::new();
-    CACHE.get_or_init(|| {
+fn builtin_themes() -> [Theme; 15] {
+    {
         [
             make_theme(
                 "monochrome",
@@ -411,7 +494,37 @@ pub fn themes() -> &'static [Theme; 15] {
                 0xc44b4b,
             ),
         ]
-    })
+    }
+}
+
+/// Leak-on-refresh slot so `&'static Theme` references handed out earlier stay
+/// valid after the GTK system theme is re-resolved.
+static THEME_SET: OnceLock<std::sync::Mutex<Option<&'static [Theme]>>> = OnceLock::new();
+
+fn theme_set_cell() -> &'static std::sync::Mutex<Option<&'static [Theme]>> {
+    THEME_SET.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+fn build_theme_set() -> &'static [Theme] {
+    let mut all: Vec<Theme> = builtin_themes().to_vec();
+    all.push(crate::gtk_theme::system_theme());
+    Box::leak(all.into_boxed_slice())
+}
+
+/// Full theme list: the 15 built-in themes plus the dynamic GTK4 system theme.
+pub fn themes() -> &'static [Theme] {
+    let mut guard = theme_set_cell().lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        *guard = Some(build_theme_set());
+    }
+    guard.unwrap()
+}
+
+/// Re-reads the system GTK4 colors and installs a fresh theme set.
+pub fn refresh_system_theme() {
+    let fresh = build_theme_set();
+    let mut guard = theme_set_cell().lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(fresh);
 }
 
 pub fn find_theme(id: &str) -> &'static Theme {
@@ -423,6 +536,31 @@ pub fn next_theme_id(current_id: &str) -> &'static str {
     let list = themes();
     let idx = list.iter().position(|t| t.id == current_id).unwrap_or(0);
     list[(idx + 1) % list.len()].id
+}
+
+/// Used by tests to verify every theme's WCAG contrast floors.
+#[cfg(test)]
+pub fn theme_contrast_ok(t: &Theme) -> bool {
+    let text_cr = color_contrast(t.text, t.bg);
+    let muted_cr = color_contrast(t.text_muted, t.bg);
+    let subtle_cr = color_contrast(t.text_subtle, t.bg);
+    let accent_cr = color_contrast(t.accent, t.bg);
+    let error_cr = color_contrast(t.error, t.bg);
+    let overflow_cr = color_contrast(t.overflow, t.bg);
+    let accent_fg_cr = color_contrast(t.accent_fg, t.accent);
+    let subtle_fg_cr = color_contrast(t.subtle_fg, t.text_subtle);
+    let swatch_fg_cr = color_contrast(t.swatch_fg, t.bg);
+    let surface_text_cr = color_contrast(t.text, t.surface);
+    text_cr >= 4.5
+        && surface_text_cr >= 4.5
+        && muted_cr >= 2.5
+        && subtle_cr >= 3.5
+        && accent_cr >= 4.5
+        && error_cr >= 4.5
+        && overflow_cr >= 3.0
+        && accent_fg_cr >= 4.5
+        && subtle_fg_cr >= 4.5
+        && swatch_fg_cr >= 4.0
 }
 
 #[cfg(test)]

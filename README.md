@@ -74,6 +74,15 @@ Pace funciona también en español:
 - **Interfaz en español**: sigue el idioma del sistema por defecto (`Auto`). Se puede fijar en Ajustes → Apariencia → Idioma de la interfaz, en la paleta (`Interface language`) o con la variable `PACE_UI_LANG=es|en`. El resto de la interfaz (resultados, estadísticas, ajustes, paleta) está traducida; si no existe una traducción se muestra el texto original en inglés.
 - **Configuración**: `[Appearance] ui_language=auto|es|en` en `~/.config/pace/config.ini` (el formato de config es compatible con la versión original).
 
+### Tema del sistema (GTK4)
+
+El tema **GTK4 (Sistema)** (`id=gtk`) toma los colores activos de GTK4/libadwaita:
+
+- Esquema claro/oscuro y color de acento desde GSettings (`color-scheme`, `accent-color`) con respaldo en `~/.config/gtk-4.0/settings.ini`.
+- Definiciones `@define-color` y propiedades `--*` de `~/.config/gtk-4.0/gtk.css` y sus `@import` (por ejemplo el `noctalia.css` que genera Noctalia).
+- Los colores se ajustan para cumplir los mismos mínimos de contraste WCAG que los temas integrados; si un color no existe se usa un valor por defecto de libadwaita.
+- Se vuelve a leer al arrancar la app y al seleccionar el tema; se elige como cualquier otro (Ajustes → Tema, paleta `Tab` → `Tema`, o `[Theme] id=gtk`).
+
 ## Install (Linux x86_64)
 
 Install the latest release into `~/.local/bin/pace` (no `sudo` required, SHA-256 verified):

@@ -3,6 +3,7 @@ mod chart;
 mod config;
 mod engine;
 mod fonts;
+mod gtk_theme;
 mod heatmap;
 mod i18n;
 mod icons;
@@ -222,6 +223,7 @@ impl AppState {
 
     pub fn from_config(mut config: Config) -> Self {
         i18n::set_ui_language(i18n::resolve_language(&config.ui_language));
+        theme::refresh_system_theme();
         let headless = is_headless_invocation();
         let mut changelog_open = false;
         if !headless {
@@ -1006,6 +1008,10 @@ impl AppState {
     }
 
     pub fn set_theme(&mut self, id: &str) {
+        if id == "gtk" {
+            theme::refresh_system_theme();
+            self.commands = build_commands(&self.system_fonts);
+        }
         let theme = find_theme(id);
         if self.config.theme_id == theme.id {
             return;

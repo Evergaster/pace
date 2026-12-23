@@ -738,6 +738,10 @@ const ES_TABLE: &[(&str, &str)] = &[
     ),
     // Theme descriptions
     (
+        "Uses the active GTK4 system colors",
+        "Usa los colores activos de GTK4 del sistema",
+    ),
+    (
         "Soft matte charcoal and brushed silver grayscale",
         "Carbón mate suave y gris plata cepillado",
     ),
